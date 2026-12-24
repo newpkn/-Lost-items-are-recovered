@@ -59,8 +59,12 @@ def notifications(request):
     decisions = Claim.objects.filter(claimant=request.member).exclude(
         claim_status=ClaimStatus.PENDING
     ).select_related("report__lost_post", "found_post", "handover").order_by("-decided_at")
+    reviewed = Post.objects.filter(
+        author_user=request.member, reviewed_at__isnull=False,
+        post_status__in=[PostStatus.PUBLISHED, PostStatus.REVISE],
+    ).order_by("-reviewed_at")
     return page(request, "notifications", "การแจ้งเตือนของฉัน", "notifications",
-                pairs=pairs, reports=direct, claims=decisions)
+                pairs=pairs, reports=direct, claims=decisions, reviewed=reviewed)
 
 
 @access("signed")

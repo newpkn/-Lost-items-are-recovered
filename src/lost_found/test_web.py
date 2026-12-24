@@ -60,6 +60,14 @@ class WebTests(TestCase):
             staff.save()
         self.admin, self.officer, self.poster = Staff.objects.order_by("permission_level")
 
+    def as_user_keeping_alerts(self, obj):
+        """Switch identity without forgetting what this browser has already read."""
+        session = self.client.session
+        session.pop("user", None)
+        session.pop("staff", None)
+        session["staff" if isinstance(obj, Staff) else "user"] = obj.pk
+        session.save()
+
     def send(self, url, **data):
         result = self.client.post(url, data)
         self.assertEqual(result.status_code, 302, (url, result.context["form"].errors if result.status_code == 200 else result.status_code))
@@ -287,3 +295,39 @@ class WebTests(TestCase):
             self.assertNotContains(result, "สีฝาไม่ตรง")
             self.assertNotContains(result, "บันทึกตรวจภายใน")
             self.assertNotContains(result, "เหตุผลของคำขอที่อนุมัติ")
+
+    def test_post_review_results_reach_the_poster(self):
+        self.people()
+        for account in (self.owner, self.finder):
+            self.as_user(account)
+            self.send("/posts/new/", **self.post_data())
+        mine, other = Post.objects.order_by("pk")
+        self.as_user(self.owner)
+        self.assertNotContains(self.visit("home"), "bell unread")
+        self.visit("notifications")
+
+        self.as_user_keeping_alerts(self.officer)
+        self.send(reverse("review", args=[mine.pk]), action="revise", review_note="ระบุจุดที่ทำหาย")
+        self.as_user_keeping_alerts(self.owner)
+        self.assertContains(self.visit("home"), "bell unread")
+        result = self.visit("notifications")
+        self.assertContains(result, "ผลตรวจประกาศ")
+        self.assertContains(result, "ระบุจุดที่ทำหาย")
+        self.assertContains(result, reverse("edit", args=[mine.pk]))
+        self.assertNotContains(self.visit("home"), "bell unread")
+        self.as_user(self.finder)
+        self.assertNotContains(self.visit("notifications"), "ระบุจุดที่ทำหาย")
+
+        self.as_user(self.owner)
+        self.send(reverse("edit", args=[mine.pk]), **self.post_data())
+        self.visit("notifications")
+        self.as_user_keeping_alerts(self.admin)
+        self.send(reverse("review", args=[mine.pk]), action="approve", review_note="บันทึกภายในตอนอนุมัติ")
+        self.as_user_keeping_alerts(self.owner)
+        self.assertContains(self.visit("home"), "bell unread")
+        result = self.visit("notifications")
+        self.assertContains(result, reverse("detail", args=[mine.pk]))
+        self.assertContains(result, "เผยแพร่แล้ว")
+        self.assertNotContains(result, "บันทึกภายในตอนอนุมัติ")
+        self.assertNotContains(result, reverse("detail", args=[other.pk]))
+        self.assertNotContains(self.visit("home"), "bell unread")

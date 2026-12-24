@@ -10,7 +10,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.cache import patch_cache_control
 from django.views.decorators.http import require_http_methods
-from .models import Account, Staff, Claim, FoundReport, Post, PostType, ReportStatus
+from .models import Account, Staff, Claim, FoundReport, Post, PostStatus, PostType, ReportStatus
 
 
 def identity(request):
@@ -42,12 +42,18 @@ def has_updates(request, member):
         | Q(place_text=OuterRef("place_text")) | Q(event_date=OuterRef("event_date"))
         | Q(event_date=OuterRef("event_date") + timedelta(days=1))
     )
+    # Review results of the member's own posts (FR-2.15).
+    results = Post.objects.filter(
+        author_user=member, reviewed_at__isnull=False,
+        post_status__in=[PostStatus.PUBLISHED, PostStatus.REVISE],
+    )
     if last_seen:
         cutoff = datetime.fromisoformat(last_seen)
         reports = reports.filter(received_at__gt=cutoff)
         decisions = decisions.filter(decided_at__gt=cutoff)
+        results = results.filter(reviewed_at__gt=cutoff)
         lost = lost.filter(Q(reviewed_at__gt=cutoff) | Exists(found.filter(reviewed_at__gt=cutoff)))
-    return reports.exists() or decisions.exists() or lost.filter(Exists(found)).exists()
+    return reports.exists() or decisions.exists() or results.exists() or lost.filter(Exists(found)).exists()
 
 
 def navigation(request):
