@@ -14,7 +14,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Account, Staff, Post, PostStatus, Claim, FoundReport, Handover, ReportStatus
+from .models import Account, Staff, Post, PostStatus, PostType, Claim, FoundReport, Handover, ReportStatus
 
 
 def photo():
@@ -331,3 +331,32 @@ class WebTests(TestCase):
         self.assertNotContains(result, "บันทึกภายในตอนอนุมัติ")
         self.assertNotContains(result, reverse("detail", args=[other.pk]))
         self.assertNotContains(self.visit("home"), "bell unread")
+
+    def test_lost_post_requires_a_time_but_old_rows_still_open(self):
+        self.people()
+        self.as_user(self.owner)
+        data = self.post_data() | {"event_time": ""}
+        result = self.client.post("/posts/new/", data)
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("event_time", result.context["form"].errors)
+        self.assertFalse(Post.objects.exists())
+
+        old = Post.objects.create(
+            post_type=PostType.LOST, author_user=self.owner, item_name="ร่มเก่า", category_text="ร่ม",
+            color_text="ดำ", place_text="ลานจอดรถ", event_date=timezone.localdate(), public_detail="ด้ามงอ",
+        )
+        self.visit("own")
+        self.visit("edit", old.pk)
+        url = reverse("edit", args=[old.pk])
+        result = self.client.post(url, data)
+        self.assertIn("event_time", result.context["form"].errors)
+        self.send(url, **self.post_data())
+        old.refresh_from_db()
+        self.assertIsNotNone(old.event_time)
+
+        Post.objects.filter(pk=old.pk).update(event_time=None)  # as stored before this rule
+        old.refresh_from_db()
+        old.post_status, old.reviewed_by_staff, old.reviewed_at = PostStatus.PUBLISHED, self.admin, timezone.now()
+        old.save()
+        self.assertContains(self.visit("detail", old.pk), "ร่มเก่า")
+        self.assertContains(self.visit("home"), "ร่มเก่า")

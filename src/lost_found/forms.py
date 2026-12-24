@@ -134,10 +134,11 @@ class PostForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # BR-2.5: lost items need at least an approximate time; old rows may lack one.
+        self.fields["event_time"].required = True
         if self.instance.post_type == PostType.FOUND:
             self.fields["event_date"].label = "วันที่พบ"
             self.fields["event_time"].label = "เวลาที่พบ"
-            self.fields["event_time"].required = True
             self.fields["place_text"].label = "สถานที่ที่พบ"
             self.fields["picture"].required = not self.instance.image_path
         self.fields["event_date"].widget.attrs["max"] = timezone.localdate().isoformat()
