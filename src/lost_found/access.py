@@ -25,6 +25,15 @@ def identity(request):
     return request.member, request.staff
 
 
+def lock_submitter(request):
+    """Make one person's submissions wait for each other (NFR-4.2).
+
+    Call inside the POST transaction, before looking for an identical earlier row.
+    """
+    person = request.staff or request.member
+    type(person).objects.select_for_update().get(pk=person.pk)
+
+
 def has_updates(request, member):
     # The six-table RDM stores the events themselves. Keep only per-session
     # "last seen" markers, and use EXISTS instead of loading private content.

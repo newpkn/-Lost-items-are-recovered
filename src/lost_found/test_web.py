@@ -4,13 +4,15 @@ from io import BytesIO
 from os import utime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import time
+from threading import Barrier, Thread
+from time import sleep, time
 from unittest import mock
 
 from PIL import Image
 from django.contrib.sessions.backends.file import SessionStore
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.db import connections
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -363,8 +365,9 @@ class WebTests(TestCase):
         old.refresh_from_db()
         old.post_status, old.reviewed_by_staff, old.reviewed_at = PostStatus.PUBLISHED, self.admin, timezone.now()
         old.save()
-        self.assertContains(self.visit("detail", old.pk), "ร่มเก่า")
-        self.assertContains(self.visit("home"), "ร่มเก่า")
+        name = self.post_data()["item_name"]  # the edit above renamed it
+        self.assertContains(self.visit("detail", old.pk), name)
+        self.assertContains(self.visit("home"), name)
 
     def assert_receipt_rejected(self, url, found_at, **extra):
         cases = {
@@ -469,3 +472,153 @@ class WebTests(TestCase):
         self.assertContains(page, "อรยา บันทึกแทน")
         self.as_user(self.poster)
         self.assertEqual(self.client.get(reverse("receive", args=[own.pk])).status_code, 403)
+
+    def stored_files(self):
+        return sorted(p.name for p in self.storage.rglob("*.jpg"))
+
+    def test_resending_a_post_saves_it_once(self):
+        self.people()
+        for account, found, url in ((self.owner, False, "/posts/new/"),
+                                    (self.finder, True, "/posts/new/?type=found"),
+                                    (self.poster, True, "/posts/new/")):
+            with self.subTest(account=account.email):
+                self.as_user(account)
+                before = Post.objects.count()
+                self.send(url, **self.post_data(found))
+                files = self.stored_files()
+                self.assertEqual(self.send(url, **self.post_data(found)).url, reverse("own"))
+                self.assertContains(self.visit("own"), "ไม่ได้บันทึกซ้ำ")
+                self.assertEqual(Post.objects.count(), before + 1)
+                self.assertEqual(self.stored_files(), files)
+
+        self.as_user(self.owner)
+        first = Post.objects.get(author_user=self.owner)
+        # Any difference is a new item, including only a Thai tone mark.
+        for change in ({"item_name": "เสือ"}, {"item_name": "เสื้อ"}, {"private_detail": "อีกชิ้น"},
+                       {"event_time": "09:00"}):
+            before = Post.objects.count()
+            self.send("/posts/new/", **(self.post_data() | change))
+            self.assertEqual(Post.objects.count(), before + 1, change)
+        # Editing an existing post is not treated as a repeat.
+        self.send(reverse("edit", args=[first.pk]), **self.post_data())
+        first.refresh_from_db()
+        self.assertEqual(first.item_name, "ขวดน้ำ")
+        # Once the earlier one is no longer waiting for review, the same content is accepted.
+        first.post_status, first.reviewed_by_staff, first.reviewed_at = PostStatus.PUBLISHED, self.admin, timezone.now()
+        first.save()
+        before = Post.objects.count()
+        self.send("/posts/new/", **self.post_data())
+        self.assertEqual(Post.objects.count(), before + 1)
+
+    def report_data(self, **extra):
+        found_at = timezone.localtime() - timedelta(hours=1)
+        return dict(found_detail="ฝาเกลียว", found_place="ห้องสมุด", return_point="ห้องสมุด",
+                    found_at=found_at.strftime("%Y-%m-%dT%H:%M")) | extra
+
+    def test_resending_a_report_saves_it_once(self):
+        self.people()
+        lost = self.make_post()
+        url = reverse("report_new", args=[lost.pk])
+        for person, extra in ((self.finder, {}), (self.officer, {"reporter_name": "คุณต้น"}),
+                              (self.admin, {"reporter_name": ""})):
+            with self.subTest(person=person.email):
+                self.as_user(person)
+                before = FoundReport.objects.count()
+                data = self.report_data(**extra)
+                first = self.send(url, **data)
+                self.assertEqual(self.send(url, **data).url, first.url)
+                self.assertEqual(FoundReport.objects.count(), before + 1)
+                self.send(url, **(data | {"found_detail": "มีสติกเกอร์"}))
+                self.assertEqual(FoundReport.objects.count(), before + 2)
+
+    def test_resending_a_claim_saves_it_once_and_others_are_accepted(self):
+        self.people()
+        found = self.make_post(True)
+        url = reverse("submit", args=[found.pk])
+        self.as_user(self.owner)
+        self.send(url, evidence=photo())
+        files = self.stored_files()
+        self.assertEqual(self.send(url, evidence=photo()).url, reverse("my_claims"))
+        self.assertEqual(Claim.objects.count(), 1)
+        self.assertEqual(self.stored_files(), files)
+        self.as_user(self.finder)
+        self.send(url, private_answer="ของฉันเอง")
+        self.assertEqual(Claim.objects.count(), 2)
+
+
+@override_settings(SESSION_ENGINE="django.contrib.sessions.backends.cache")
+class ConcurrentSubmitTests(TransactionTestCase):
+    """Two requests that really overlap, each on its own database connection (NFR-4.2)."""
+
+    setUp = WebTests.setUp
+    people = WebTests.people
+    post_data = WebTests.post_data
+    report_data = WebTests.report_data
+
+    def send_twice(self, model, person, url, data):
+        clients, statuses, errors = [], [], []
+        for _ in range(2):
+            client = Client()
+            session = client.session
+            session["staff" if isinstance(person, Staff) else "user"] = person.pk
+            session.save()
+            clients.append(client)
+        barrier = Barrier(2)
+        save = model.save
+
+        def slow_save(row, *args, **kwargs):
+            sleep(0.5)  # a slow write keeps both requests in flight together
+            return save(row, *args, **kwargs)
+
+        def run(client):
+            try:
+                barrier.wait(timeout=10)
+                statuses.append(client.post(url, data()).status_code)
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                connections.close_all()
+
+        with mock.patch.object(model, "save", slow_save):
+            threads = [Thread(target=run, args=(client,)) for client in clients]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=60)
+        self.assertEqual((errors, statuses), ([], [302, 302]))
+
+    def published(self, kind):
+        post = Post.objects.create(
+            post_type=kind, author_user=self.finder if kind == PostType.FOUND else self.owner,
+            item_name="ขวดน้ำ", category_text="ภาชนะ", color_text="เขียว", place_text="ห้องสมุด",
+            event_date=timezone.localdate(), event_time="00:00", public_detail="ฝาเกลียว",
+            image_path="posts/test.jpg",
+        )
+        if kind == PostType.FOUND:
+            post.received_at, post.received_by_staff = timezone.now(), self.officer
+            post.return_point = "ห้องสมุด"
+        post.post_status, post.reviewed_by_staff, post.reviewed_at = PostStatus.PUBLISHED, self.admin, timezone.now()
+        post.save()
+        return post
+
+    def test_simultaneous_posts(self):
+        self.people()
+        self.send_twice(Post, self.owner, "/posts/new/", self.post_data)
+        self.assertEqual(Post.objects.count(), 1)
+        self.send_twice(Post, self.poster, "/posts/new/", lambda: self.post_data(True))
+        self.assertEqual(Post.objects.count(), 2)
+
+    def test_simultaneous_reports(self):
+        self.people()
+        url = reverse("report_new", args=[self.published(PostType.LOST).pk])
+        data = self.report_data()
+        self.send_twice(FoundReport, self.finder, url, lambda: data)
+        self.assertEqual(FoundReport.objects.count(), 1)
+        self.send_twice(FoundReport, self.officer, url, lambda: data)
+        self.assertEqual(FoundReport.objects.count(), 2)
+
+    def test_simultaneous_claims(self):
+        self.people()
+        url = reverse("submit", args=[self.published(PostType.FOUND).pk])
+        self.send_twice(Claim, self.owner, url, lambda: {"private_answer": "จุดสังเกต"})
+        self.assertEqual(Claim.objects.count(), 1)

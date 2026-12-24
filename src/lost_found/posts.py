@@ -9,7 +9,7 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 
-from .access import access, page
+from .access import access, lock_submitter, page
 from .forms import PostForm, ReceiptForm, store_photo
 from .models import Post, PostType, PostStatus, Claim
 
@@ -62,6 +62,16 @@ def own(request):
                 "own", posts=owned(request).order_by("-pk"))
 
 
+def already_pending(request, post):
+    """True if the same author already has this exact post waiting for review."""
+    fields = [name for name in PostForm.Meta.fields if name != "picture"] + ["post_type"]
+    # Compare in Python: MySQL collation treats some different Thai tone marks as equal.
+    return any(
+        all(getattr(row, name) == getattr(post, name) for name in fields)
+        for row in owned(request).filter(post_status=PostStatus.PENDING)
+    )
+
+
 @access("signed")
 def edit(request, pk=None):
     if pk:
@@ -78,6 +88,11 @@ def edit(request, pk=None):
     form = PostForm(request.POST or None, request.FILES or None, instance=post)
     if request.method == "POST" and form.is_valid():
         post = form.save(commit=False)
+        if not pk:
+            lock_submitter(request)
+            if already_pending(request, post):
+                messages.info(request, "ส่งประกาศนี้ให้เจ้าหน้าที่ตรวจแล้ว ไม่ได้บันทึกซ้ำ")
+                return redirect("own")
         if form.cleaned_data["picture"]:
             post.image_path = store_photo(form.cleaned_data["picture"], "posts")
         post.post_status = PostStatus.PENDING

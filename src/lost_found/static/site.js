@@ -40,7 +40,27 @@ for (const button of document.querySelectorAll("[data-show]")) {
 }
 document.addEventListener("submit", event => {
   const message = event.submitter?.dataset.confirm || event.target.dataset.confirm;
-  if (message && !window.confirm(message)) event.preventDefault();
+  if (message && !window.confirm(message)) {
+    event.preventDefault();
+    return;
+  }
+  // Disable after the browser has collected the data, so the clicked button's value is sent.
+  setTimeout(() => {
+    if (event.defaultPrevented) return;
+    for (const control of event.target.elements) {
+      if (control.type === "submit" && !control.disabled) {
+        control.disabled = true;
+        control.dataset.sent = "";
+      }
+    }
+  }, 0);
+});
+// Coming back with the Back button can restore the page with its buttons still disabled.
+window.addEventListener("pageshow", () => {
+  for (const control of document.querySelectorAll("[data-sent]")) {
+    control.disabled = false;
+    delete control.dataset.sent;
+  }
 });
 for (const file of document.querySelectorAll(".upload")) {
   let preview;

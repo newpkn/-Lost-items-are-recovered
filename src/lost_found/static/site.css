@@ -51,6 +51,7 @@ hr{margin:0;border-top:1px solid var(--line);opacity:1}
 .danger{color:#b23223;border-color:#f0c9c6}
 .danger:hover{background:#fff2ef}
 .wide{width:100%}
+button:disabled{opacity:.6;cursor:default}
 main.wrap{padding-block:32px 60px;flex:1}
 footer.wrap{border-top:1px solid var(--line);padding:21px 0 25px;font-size:14px;color:var(--muted)}
 footer a{color:inherit;font-weight:500}

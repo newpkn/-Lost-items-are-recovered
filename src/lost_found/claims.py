@@ -6,7 +6,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 
-from .access import access, page
+from .access import access, lock_submitter, page
 from .forms import ClaimForm, DeliveryForm, store_photo
 from .models import Claim, ClaimStatus, FoundReport, Handover, Post, PostStatus, PostType, ReportStatus
 
@@ -37,6 +37,8 @@ def submit(request, pk, direct=False):
     else:
         post = get_object_or_404(Post.objects.published(), pk=pk, post_type=PostType.FOUND)
         target = {"found_post": post}
+    if request.method == "POST":
+        lock_submitter(request)  # a second click waits here, then finds the first claim
     others = Claim.objects.filter(**target)
     existing = others.filter(claimant=request.member).exclude(claim_status=ClaimStatus.REJECTED).first()
     if existing or others.filter(claim_status=ClaimStatus.APPROVED).exists():

@@ -6,7 +6,7 @@ from django.db.models import Case, F, IntegerField, Q, Value, When
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 
-from .access import access, page
+from .access import access, lock_submitter, page
 from .forms import ReceiptForm, ReportForm
 from .models import Claim, ClaimStatus, FoundReport, Post, PostStatus, PostType, ReportStatus
 
@@ -88,11 +88,15 @@ def report_new(request, pk=None):
         del form.fields["reporter_name"]
     if request.method == "POST" and form.is_valid():
         values = form.cleaned_data
-        FoundReport.objects.create(
-            lost_post=post, reporter_user=request.member, recorded_by_staff=request.staff,
-            **values,
-        )
-        messages.success(request, "บันทึกแล้ว เจ้าของประกาศจะเห็นรายการเมื่อเจ้าหน้าที่ยืนยันรับฝาก")
+        source = dict(lost_post=post, reporter_user=request.member, recorded_by_staff=request.staff)
+        lock_submitter(request)
+        # Compare in Python: MySQL collation treats some different Thai tone marks as equal.
+        if any(all(getattr(row, name) == value for name, value in values.items())
+               for row in FoundReport.objects.filter(report_status=ReportStatus.PENDING, **source)):
+            messages.info(request, "ส่งรายการแจ้งพบนี้แล้ว ไม่ได้บันทึกซ้ำ")
+        else:
+            FoundReport.objects.create(**source, **values)
+            messages.success(request, "บันทึกแล้ว เจ้าของประกาศจะเห็นรายการเมื่อเจ้าหน้าที่ยืนยันรับฝาก")
         return redirect("reports" if request.staff else "home")
     return page(request, "report_edit", "บันทึกแจ้งพบแทน" if request.staff else "แจ้งว่าพบของ",
                 "reports", post=post, form=form)
