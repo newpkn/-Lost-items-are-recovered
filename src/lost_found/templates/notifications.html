@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}{% include "heading.html" %}<div class="stack">
+<div class="panel"><h2>มีผู้แจ้งพบของ</h2>
+{% for r in reports %}<div class="line"><div><strong>{{ r.lost_post.item_name }} · {{ r|ref }}</strong><small>เจ้าหน้าที่รับฝากที่ {{ r.return_point }} · {{ r.received_at|thai }}</small></div>
+<a class="button primary" href="{% url 'report_claim' r.pk %}">ขอรับคืน</a></div>
+{% empty %}<p class="muted">ยังไม่มีการแจ้งพบที่ยืนยันรับฝากแล้ว</p>{% endfor %}</div>
+<div class="panel"><h2>คู่แนะนำ</h2>{% for lost, match in pairs %}<a class="line" href="{% url 'matches' %}?post={{ lost.pk }}"><div>พบของที่อาจตรงกับ {{ lost.item_name }}<small>{{ match.item_name }} · {{ match.score }} คะแนน</small></div>{% icon 'ChevronRight' %}</a>{% empty %}<p class="muted">ยังไม่มีคู่แนะนำ</p>{% endfor %}</div>
+<div class="panel"><h2>ผลตรวจประกาศ</h2>{% for p in reviewed %}<a class="line" href="{% if p.post_status == 'ขอให้แก้ไข' %}{% url 'edit' p.pk %}{% else %}{% url 'detail' p.pk %}{% endif %}"><div><strong>{{ p|ref }} · {{ p.item_name }}</strong>{% if p.post_status == 'ขอให้แก้ไข' %}<small class="multiline">{{ p.review_note }}</small>{% endif %}</div>{% include "status.html" with status=p.post_status %}</a>{% empty %}<p class="muted">ยังไม่มีผลตรวจประกาศ</p>{% endfor %}</div>
+<div class="panel"><h2>ผลคำขอรับคืน</h2>{% for c in claims %}<a class="line" href="{% if c.claim_status == 'อนุมัติ' %}{% url 'ticket' c.pk %}{% else %}{% url 'my_claims' %}{% endif %}"><div><strong>{{ c|ref }} · {% firstof c.found_post.item_name c.report.lost_post.item_name %}</strong>{% if c.claim_status == 'ไม่ผ่าน' %}<small class="multiline">{{ c.decision_note }}</small>{% endif %}</div>{% include "claim_status.html" with claim=c %}</a>{% empty %}<p class="muted">ยังไม่มีผลการพิจารณา</p>{% endfor %}</div>
+</div>{% endblock %}

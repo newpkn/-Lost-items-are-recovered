@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block content %}
+{% if form %}<div class="narrow">{% include "heading.html" %}<section class="panel stack">
+{% if setup %}<p class="callout warn">ใช้รหัสจากไฟล์ <bdi>src/media/.first-staff-key</bdi> ในโฟลเดอร์โปรเจกต์ เปิดใช้ได้เฉพาะตอนที่ยังไม่มีเจ้าหน้าที่</p>{% endif %}
+{% if target %}<h2>{{ target|ref }} · {{ target.first_name }} {{ target.last_name }}</h2>{% endif %}
+<form method="post" class="stack">{% csrf_token %}{% include "fields.html" %}
+{% if not setup %}<div class="callout">ระดับ 1 จัดการและอนุมัติได้ทุกงาน<br>ระดับ 2 ตรวจสอบ รับฝาก และส่งมอบ<br>ระดับ 3 ลงประกาศแทนและแก้ไขของตนเอง</div>{% endif %}
+<button class="button primary">{% icon 'Save' %}บันทึกบัญชี</button><a class="button text" href="{% if setup %}{% url 'staff_login' %}{% else %}{% url 'team' %}{% endif %}">ยกเลิก</a></form></section></div>
+{% else %}<div class="heading"><h1>{{ title }}</h1><a class="button primary" href="{% url 'staff_new' %}">{% icon 'Plus' %}เพิ่มเจ้าหน้าที่</a></div>
+<div class="panel">{% for s in employees %}<div class="line"><div><strong>{{ s.first_name }} {{ s.last_name }}</strong><small>{{ s|ref }} · {{ s.return_point }} · ระดับ {{ s.permission_level }}</small></div><div class="actions">{% if s.is_active %}{% include 'status.html' with status='ใช้งาน' %}{% else %}{% include 'status.html' with status='ระงับ' %}{% endif %}<a class="button plain" href="{% url 'staff_edit' s.pk %}">แก้ไขสิทธิ์</a></div></div>{% endfor %}</div>{% endif %}
+{% endblock %}

@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block content %}{% include "heading.html" %}
+<section class="panel">{% for claim in claims %}<div class="line">
+<div><strong>{{ claim|ref }} · {% firstof claim.found_post.item_name claim.report.lost_post.item_name %}</strong><small>{{ claim.submitted_at|thai }}</small>{% if claim.claim_status == 'ไม่ผ่าน' %}<small class="multiline">{{ claim.decision_note }}</small>{% endif %}</div>
+<div class="actions">{% include "claim_status.html" %}
+{% if claim.claim_status == 'อนุมัติ' %}<a class="button plain" href="{% url 'ticket' claim.pk %}">ข้อมูลรับคืน {% icon 'ArrowRight' %}</a>{% endif %}</div>
+</div>{% empty %}{% include "empty.html" with label="คุณยังไม่มีคำขอรับคืน" hint="เมื่อพบสิ่งของของคุณ ให้เปิดประกาศเก็บของได้แล้วกดขอรับคืน" %}{% endfor %}</section>
+{% endblock %}

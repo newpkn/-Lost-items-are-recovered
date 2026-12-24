@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}{% include "heading.html" with caption="แยกตามประกาศเก็บของได้หรือรายการแจ้งพบ" %}
+<div class="stack">{% for post,report,rows in groups %}<section class="panel"><div class="between"><h2>{{ post.item_name }} · {% if report %}{{ report|ref }}{% else %}{{ post|ref }}{% endif %}</h2><span class="pill yellow">{{ rows|length }} คำขอ</span></div>
+{% for c in rows %}<a class="line" href="{% url 'inspect' c.pk %}"><div><strong>{{ c|ref }} · {{ c.claimant.first_name }} {{ c.claimant.last_name }}</strong>
+<small>{{ c.submitted_at|thai }} · {% if c.inspected_at %}บันทึกผลตรวจแล้ว{% else %}รอตรวจหลักฐาน{% endif %}</small></div><span class="button plain">ตรวจหลักฐาน {% icon "ChevronRight" %}</span></a>{% endfor %}</section>
+{% empty %}<section class="panel">{% include "empty.html" with label="ไม่มีคำขอรอตรวจสอบ" %}</section>{% endfor %}</div>{% endblock %}

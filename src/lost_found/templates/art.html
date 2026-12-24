@@ -1,0 +1,1 @@
+<div class="photo {% if post.post_type == 'ของหาย' %}lost{% endif %}">{% if post.image_path %}<img src="{% url 'picture' post.post_id %}" alt="{{ post.item_name }}">{% else %}<div class="placeholder-art">{% icon "PackageOpen" %}<small>ไม่มีรูปภาพ</small></div>{% endif %}{% include "status.html" with status=post.post_type %}</div>

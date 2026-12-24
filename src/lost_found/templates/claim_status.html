@@ -1,0 +1,4 @@
+{% if claim.handover %}{% include "status.html" with status="คืนแล้ว" %}
+{% elif claim.claim_status == 'ไม่ผ่าน' %}{% include "status.html" with status=claim.claim_status %}
+{% elif claim.found_post.post_status == "คืนแล้ว" or claim.report.report_status == "คืนแล้ว" or claim.report.lost_post.post_status == "คืนแล้ว" %}<span class="pill blue">ปิดรายการแล้ว</span>
+{% else %}{% include "status.html" with status=claim.claim_status %}{% endif %}

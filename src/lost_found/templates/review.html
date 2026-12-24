@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{% url 'reviews' %}">{% icon 'ArrowLeft' %}รายการรอตรวจ</a>{% include "heading.html" %}
+<div class="split"><section class="panel stack"><h3>{% icon "Eye" %} ข้อมูลสาธารณะ · {{ post|ref }}</h3>{% include "art.html" %}<h2>{{ post.item_name }}</h2>{% include "post_facts.html" %}</section>
+<aside class="stack"><section class="panel stack">
+<div class="private"><h3>{% icon "LockKeyhole" %} จุดสังเกตเฉพาะเจ้าหน้าที่</h3><p>{{ post.private_detail|default:"ไม่ได้ระบุ" }}</p></div>
+{% if post.post_type == "เก็บของได้" %}
+{% if post.received_at %}<div class="callout ok">รับฝากที่ {{ post.return_point }} · {{ post.received_at|thai }}</div>
+{% else %}<form method="post" class="stack">{% csrf_token %}<h3>{% icon "PackageCheck" %} ยืนยันการรับฝาก</h3>{{ receipt_form.non_field_errors }}
+{% include "field.html" with field=receipt_form.return_point %}
+<div class="duo">{% include "field.html" with field=receipt_form.received_date %}{% include "field.html" with field=receipt_form.received_time %}</div>
+{% include "field.html" with field=receipt_form.confirmed %}
+<button class="button primary" name="action" value="receive">ยืนยันรับฝากของจริง</button></form><hr>{% endif %}{% endif %}
+<form method="post" class="stack">{% csrf_token %}<label>หมายเหตุถึงผู้ลงประกาศ<textarea name="review_note" rows="3" placeholder="ระบุเหตุผลหากขอให้แก้ไข"></textarea></label>
+<button class="button plain" name="action" value="revise">ขอให้แก้ไข</button>
+{% if level == 1 %}{% if post.post_type == 'ของหาย' or post.received_at %}<button class="button primary" name="action" value="approve" data-confirm="ตรวจข้อความและภาพสาธารณะแล้ว ยืนยันการเผยแพร่หรือไม่">{% icon "Check" %}อนุมัติและเผยแพร่</button>{% endif %}{% else %}<p class="callout">เจ้าหน้าที่ระดับ 1 เป็นผู้อนุมัติการเผยแพร่</p>{% endif %}</form>
+</section></aside></div>{% endblock %}

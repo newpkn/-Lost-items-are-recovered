@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}<div class="narrow"><a class="back" href="{% url 'reports' %}">{% icon 'ArrowLeft' %}รายการแจ้งพบ</a>{% include "heading.html" %}<section class="panel stack">{% include 'item.html' %}<h3>{{ report|ref }} · {{ report.report_status }}</h3><p class="multiline">{{ report.found_detail }}</p>
+<div class="facts"><div>ผู้แจ้ง<strong>{{ reporter }}</strong></div>{% if report.recorded_by_staff %}<div>เจ้าหน้าที่ผู้บันทึก<strong>{{ report.recorded_by_staff.first_name }} {{ report.recorded_by_staff.last_name }}</strong></div>{% endif %}<div>สถานที่พบ<strong>{{ report.found_place }}</strong></div><div>วันเวลาที่พบ<strong>{{ report.found_at|thai }}</strong></div></div>
+{% if receipt_form and post.post_status == 'เผยแพร่แล้ว' %}<form method="post" class="stack">{% csrf_token %}<h3>{% icon "ClipboardCheck" %} บันทึกการรับฝาก</h3>{{ receipt_form.non_field_errors }}
+{% include "field.html" with field=receipt_form.return_point %}
+<div class="duo">{% include "field.html" with field=receipt_form.received_date %}{% include "field.html" with field=receipt_form.received_time %}</div>
+<div class="facts"><div>ผู้รับฝาก<strong>{{ staff.first_name }} {{ staff.last_name }}</strong></div></div>
+{% include "field.html" with field=receipt_form.confirmed %}
+<div class="callout">{% icon "Bell" %}เมื่อยืนยันแล้ว ผู้ลงประกาศ {{ post|ref }} จะได้รับแจ้งจุดรับคืน</div>
+<button class="button primary">ยืนยันรับฝากและแจ้งผู้ทำของหาย</button></form>{% else %}<div class="callout">{{ report.return_point }} · {{ report.received_at|thai }}{% if report.received_by_staff %} · ผู้รับฝาก {{ report.received_by_staff.first_name }} {{ report.received_by_staff.last_name }}{% endif %} · ประกาศ{{ post.post_status }}</div>{% endif %}</section></div>{% endblock %}

@@ -1,0 +1,2 @@
+<div class="facts"><div>หมวดหมู่<strong>{{ post.category_text }}</strong></div><div>สี<strong>{{ post.color_text }}</strong></div><div>สถานที่<strong>{{ post.place_text }}</strong></div><div>วันและเวลา<strong>{{ post.event_date|thai }}{% if post.event_time %} · {{ post.event_time|time:"H.i" }} น.{% endif %}</strong></div></div>
+<div><h3>รายละเอียด</h3><p class="multiline">{{ post.public_detail }}</p></div>

@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{% url 'queue' %}">{% icon 'ArrowLeft' %}คำขอรอตรวจสอบ</a>
+{% include "heading.html" %}<div class="split">
+<section class="stack panel"><h3>ข้อมูลตอนรับฝาก</h3>{% include "item.html" %}
+<div class="private stack"><h3>{% icon "LockKeyhole" %}เฉพาะเจ้าหน้าที่</h3>
+{% if claim.report %}<p>{{ claim.report|ref }} · {{ claim.report.return_point }}</p><p>{{ claim.report.found_detail }}</p>{% else %}<p>{{ post.return_point }} · {{ post.received_at|thai }}</p>{% endif %}
+<p>{{ post.private_detail|default:"ไม่มีจุดสังเกตเพิ่มเติม" }}</p></div>
+<hr><h3>หลักฐานจากผู้ยื่น · {{ claim|ref }}</h3><p>{{ claim.claimant.first_name }} {{ claim.claimant.last_name }}</p>
+<p class="multiline">{{ claim.private_answer|default:"แนบรูปภาพหลักฐาน" }}</p>
+{% if claim.evidence_image_path %}<a href="{% url 'evidence' claim.pk %}" target="_blank" rel="noopener"><img class="proof" alt="หลักฐานผู้ยื่น" src="{% url 'evidence' claim.pk %}"></a>{% endif %}
+{% for c in others %}<small>คำขออื่น {{ c|ref }} · {{ c.claim_status }}</small>{% endfor %}</section>
+<form method="post" class="panel stack">{% csrf_token %}
+<h3>ผลตรวจหลักฐาน</h3><label>บันทึกการตรวจเทียบของจริง<textarea required name="inspection_note" rows="4">{{ claim.inspection_note|default:'' }}</textarea></label>
+<button class="button plain" name="action" value="hold">บันทึกผลตรวจและรอตรวจสอบ</button>
+{% if level == 1 %}<hr><label>เหตุผลประกอบการพิจารณา<textarea name="decision_note" rows="3" aria-describedby="decision-hint"></textarea></label><small id="decision-hint">ผู้ยื่นจะเห็นเหตุผลนี้เมื่อคำขอไม่ผ่าน ห้ามใส่ข้อมูลของผู้ยื่นรายอื่น</small>
+{% if assigned %}<div class="callout warn">มีผู้ได้รับอนุมัติแล้ว</div>{% else %}<button class="button primary" name="action" value="approve" data-confirm="ยืนยันว่าหลักฐานครบและอนุมัติคำขอนี้หรือไม่">{% icon 'Check' %}อนุมัติคำขอ</button>{% endif %}
+<button class="button danger" name="action" value="reject" data-confirm="ยืนยันผลไม่ผ่านหรือไม่">ไม่ผ่าน</button>
+{% else %}<div class="callout">เฉพาะเจ้าหน้าที่ระดับ 1 ที่ตัดสินผลคำขอได้</div>{% endif %}</form></div>{% endblock %}
