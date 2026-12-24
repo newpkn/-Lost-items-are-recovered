@@ -88,7 +88,8 @@ const chat = document.querySelector("#chat-log");
 if (chat) {
   chat.scrollTop = chat.scrollHeight;
   let active = Date.now();
-  for (const name of ["pointerdown", "pointermove", "keydown", "scroll", "focus"]) {
+  // No "scroll": the page scrolls itself when a message arrives, and that is not the person.
+  for (const name of ["pointerdown", "pointermove", "wheel", "touchmove", "keydown", "focus"]) {
     window.addEventListener(name, () => { active = Date.now(); }, { passive: true, capture: true });
   }
   setInterval(async () => {

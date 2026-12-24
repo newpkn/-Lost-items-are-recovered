@@ -30,7 +30,8 @@ def conversation(request, user, template_title, section, here):
         return redirect(here)
     rows = list(thread.select_related("staff").order_by("-pk")[:SHOWN])[::-1]
     if request.method == "GET" and rows:
-        # Only what is on this page becomes read; a later message stays unread.
+        # A message newer than this page stays unread. Older ones beyond SHOWN also become
+        # read: no page lists them, so their unread mark could never be cleared.
         thread.filter(pk__lte=rows[-1].pk, read_at__isnull=True,
                       staff__isnull=bool(request.staff)).update(read_at=timezone.now())
     return page(request, "chat", template_title, section, rows=rows, form=form, other=user,
