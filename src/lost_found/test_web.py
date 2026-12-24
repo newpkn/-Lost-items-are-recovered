@@ -1,0 +1,223 @@
+"""Exercise the HTTP flows only inside Django's disposable test database."""
+from datetime import timedelta
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from PIL import Image
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import Account, Staff, Post, PostStatus, Claim, FoundReport, Handover, ReportStatus
+
+
+def photo():
+    output = BytesIO()
+    Image.new("RGB", (4, 4)).save(output, "PNG")
+    return SimpleUploadedFile("test.png", output.getvalue(), "image/png")
+
+
+@override_settings(LOCAL_VERIFICATION=True, SESSION_ENGINE="django.contrib.sessions.backends.cache")
+class WebTests(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.storage = Path(tmp.name)
+        media = self.settings(MEDIA_ROOT=tmp.name)
+        media.enable()
+        self.addCleanup(media.disable)
+        self.details = dict(first_name="ทดสอบ", last_name="ระบบ", email="test@example.org",
+                            phone_number="0800000001", password="temporary-pass", confirm="temporary-pass")
+
+    def visit(self, name, *args):
+        result = self.client.get(reverse(name, args=args))
+        self.assertEqual(result.status_code, 200, (name, result.status_code))
+        return result
+
+    def as_user(self, obj):
+        session = self.client.session
+        session.clear()
+        session["staff" if isinstance(obj, Staff) else "user"] = obj.pk
+        session.save()
+
+    def people(self):
+        for n in range(2):
+            account = Account(first_name="ทดสอบ", last_name="บัญชี", email=f"user{n}@example.org",
+                              phone_number=f"081000000{n}", email_verified=True, phone_verified=True)
+            account.set_password(None)
+            account.save()
+        self.owner, self.finder = Account.objects.order_by("pk")
+        for n in range(1, 4):
+            staff = Staff(first_name="เจ้าหน้าที่", last_name="ทดสอบ", permission_level=n,
+                          return_point="ห้องสมุด", email=f"staff{n}@example.org", phone_number=f"082000000{n}")
+            staff.set_password(None)
+            staff.save()
+        self.admin, self.officer, self.poster = Staff.objects.order_by("permission_level")
+
+    def send(self, url, **data):
+        result = self.client.post(url, data)
+        self.assertEqual(result.status_code, 302, (url, result.context["form"].errors if result.status_code == 200 else result.status_code))
+        return result
+
+    @override_settings(SESSION_ENGINE="django.contrib.sessions.backends.file")
+    def test_registration_both_channels_and_next(self):
+        self.assertContains(self.visit("home"), "ยังไม่มีประกาศ")
+        self.assertIn("next=", self.client.get("/posts/new/?type=found").url)
+        self.visit("register")
+        self.send("/register/", **self.details)
+        self.visit("verify")
+        state = self.client.session["verification"]
+        self.send("/verify/", email=state["link"])
+        self.send("/verify/", otp="invalid")
+        self.assertFalse(Account.objects.get().phone_verified)
+        self.send("/verify/", otp=state["otp"])
+        target = self.send("/login/?next=%2Fposts%2Fnew%2F%3Ftype%3Dfound",
+                           identifier=self.details["phone_number"], password=self.details["password"])
+        self.assertEqual(target.url, "/posts/new/?type=found")
+        self.visit("profile")
+        self.send("/logout/", logout="yes")
+        self.assertNotIn("user", self.client.session)
+
+    def test_first_staff_and_team(self):
+        self.visit("setup")
+        (self.storage / ".first-staff-key").write_text("test-key")
+        self.send("/staff/setup/", key="test-key", return_point="ห้องสมุด", **self.details)
+        self.assertEqual(Staff.objects.get().permission_level, 1)
+        self.assertEqual(self.client.get("/staff/setup/").status_code, 404)
+        self.send("/staff/login/", identifier=self.details["email"], password=self.details["password"])
+        self.visit("team")
+        self.visit("staff_new")
+        self.details.update(email="other@example.org", phone_number="0800000002")
+        self.send("/staff/accounts/new/", permission_level=2, return_point="ห้องสมุด", **self.details)
+        other = Staff.objects.get(permission_level=2)
+        self.visit("staff_edit", other.pk)
+        self.send(reverse("staff_edit", args=[other.pk]), permission_level=3, return_point="สำนักงาน")
+        self.assertFalse(Staff.objects.get(pk=other.pk).is_active)
+        self.visit("profile")
+
+    def post_data(self, found=False):
+        data = dict(item_name="ขวดน้ำ", category_text="ภาชนะ", color_text="เขียว", place_text="ห้องสมุด",
+                    event_date=timezone.localdate().isoformat(), event_time="08:00",
+                    public_detail="ฝาเกลียว", private_detail="ลักษณะที่ไม่เผยแพร่")
+        if found:
+            data["picture"] = photo()
+        return data
+
+    def make_post(self, found=False):
+        self.as_user(self.finder if found else self.owner)
+        self.send("/posts/new/" + ("?type=found" if found else ""), **self.post_data(found))
+        post = Post.objects.latest("pk")
+        self.visit("own")
+        self.assertEqual(self.client.get(reverse("detail", args=[post.pk])).status_code, 404)
+        self.as_user(self.officer)
+        self.visit("reviews")
+        self.visit("review", post.pk)
+        url = reverse("review", args=[post.pk])
+        if found:
+            self.send(url, action="receive", return_point="ห้องสมุด")
+        self.assertEqual(self.client.post(url, {"action": "approve"}).status_code, 403)
+        self.as_user(self.admin)
+        self.send(url, action="approve")
+        post.refresh_from_db()
+        self.assertEqual(post.post_status, PostStatus.PUBLISHED)
+        return post
+
+    def test_staff_rights_edit_and_revise(self):
+        self.people()
+        self.as_user(self.poster)
+        for name in ["team", "reviews", "reports", "queue", "handovers", "history"]:
+            self.assertEqual(self.client.get(reverse(name)).status_code, 403)
+        self.visit("new")
+        self.send("/posts/new/", **self.post_data(True))
+        p = Post.objects.get()
+        self.assertEqual(p.author_staff, self.poster)
+        self.visit("own")
+        self.as_user(self.officer)
+        self.send(reverse("review", args=[p.pk]), action="revise", review_note="แก้ไขจุดพบ")
+        self.as_user(self.poster)
+        self.assertContains(self.visit("edit", p.pk), "แก้ไขจุดพบ")
+        self.send(reverse("edit", args=[p.pk]), **self.post_data())
+        p.refresh_from_db()
+        self.assertEqual(p.post_status, PostStatus.PENDING)
+
+    def approve_and_return(self, claim, lost=None):
+        self.as_user(self.officer)
+        self.visit("queue")
+        url = reverse("inspect", args=[claim.pk])
+        self.assertNotContains(self.visit("inspect", claim.pk), 'value="approve"')
+        self.assertEqual(self.client.post(url, dict(action="approve", inspection_note="ตรง")).status_code, 403)
+        self.send(url, action="hold", inspection_note="ตรง")
+        self.as_user(self.admin)
+        self.visit("inspect", claim.pk)
+        self.send(url, action="approve", inspection_note="ตรง", decision_note="ยืนยัน")
+        self.as_user(self.owner)
+        self.visit("notifications")
+        self.visit("my_claims")
+        self.visit("ticket", claim.pk)
+        self.as_user(self.finder)
+        self.assertEqual(self.client.get(reverse("ticket", args=[claim.pk])).status_code, 404)
+        self.as_user(self.officer)
+        self.visit("handovers")
+        self.visit("deliver", claim.pk)
+        self.send(reverse("deliver", args=[claim.pk]), identity="on", delivered="on",
+                  handed_at=timezone.localtime().strftime("%Y-%m-%dT%H:%M"), return_point="ห้องสมุด",
+                  lost_post=lost.pk if lost else "")
+        receipt = Handover.objects.get()
+        self.visit("receipt", receipt.pk)
+        self.visit("history")
+        self.assertFalse(Post.objects.published().exists())
+
+    def test_matching_claim_uploads_and_delivery(self):
+        self.people()
+        lost = self.make_post()
+        found = self.make_post(True)
+        self.send("/logout/", logout="yes")
+        self.assertNotContains(self.visit("home"), "ลักษณะที่ไม่เผยแพร่")
+        self.assertNotContains(self.visit("detail", found.pk), "ลักษณะที่ไม่เผยแพร่")
+        self.assertContains(self.client.get("/?q=ขวด&color=เขียว"), "2 รายการ")
+        self.visit("picture", found.pk)
+        self.as_user(self.owner)
+        matches = self.visit("matches")
+        self.assertContains(matches, "100/100")
+        self.assertContains(matches, "bell unread")
+        self.visit("notifications")
+        self.assertNotContains(self.visit("matches"), "bell unread")
+        self.visit("submit", found.pk)
+        self.send(reverse("submit", args=[found.pk]), evidence=photo())
+        claim = Claim.objects.get()
+        url = reverse("evidence", args=[claim.pk])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.as_user(self.poster)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.as_user(self.officer)
+        self.visit("evidence", claim.pk)
+        self.approve_and_return(claim, lost)
+
+    def test_direct_reporting_without_found_post(self):
+        self.people()
+        lost = self.make_post()
+        self.visit("report_select")
+        self.visit("report_new", lost.pk)
+        self.as_user(self.finder)
+        self.visit("report_new", lost.pk)
+        self.send(reverse("report_new", args=[lost.pk]), found_detail="ไม่ให้เห็นบนเว็บ",
+                  found_place="ห้องสมุด", return_point="ห้องสมุด",
+                  found_at=(timezone.localtime()-timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"))
+        report = FoundReport.objects.get()
+        self.as_user(self.owner)
+        url = reverse("report_claim", args=[report.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.as_user(self.officer)
+        self.visit("reports")
+        self.visit("receive", report.pk)
+        self.send(reverse("receive", args=[report.pk]), return_point="ห้องสมุด")
+        self.as_user(self.owner)
+        self.assertContains(self.visit("home"), "bell unread")
+        self.assertContains(self.visit("notifications"), url)
+        self.assertNotContains(self.visit("home"), "bell unread")
+        self.visit("report_claim", report.pk)
+        self.send(url, private_answer="จุดสังเกตที่ทราบ")
+        self.approve_and_return(Claim.objects.get())
+        self.assertEqual(FoundReport.objects.get().report_status, ReportStatus.RETURNED)

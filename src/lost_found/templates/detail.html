@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="/">{% icon 'ArrowLeft' %} กลับไปค้นหา</a>
+<div class="split detail"><section class="panel picture">{% include 'art.html' %}</section>
+<section class="panel stack"><div><small>{{ post|ref }} · {{ post.post_type }}</small><h1>{{ post.item_name }}</h1></div>
+{% include "post_facts.html" %}
+{% if own %}<a class="button primary" href="{% url 'own' %}">ดูประกาศของฉัน</a>
+{% elif post.post_type == 'เก็บของได้' %}<div class="callout ok">{% icon 'MapPin' %}รับฝากแล้วที่ {{ post.return_point }}</div>
+{% if not staff %}<a class="button primary" href="{% url 'submit' post.pk %}">{% icon 'HandHeart' %}ขอรับคืน</a>{% endif %}
+{% elif not staff or level <= 2 %}<a class="button primary" href="{% url 'report_new' post.pk %}">{% icon "MapPinCheck" %}{% if staff %}บันทึกแจ้งพบแทน{% else %}แจ้งว่าพบของ{% endif %}</a>{% endif %}
+{% if not person %}<small>เข้าสู่ระบบก่อนแจ้งพบหรือขอรับคืน</small>{% endif %}</section></div>
+{% endblock %}

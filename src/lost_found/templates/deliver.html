@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{% url 'handovers' %}">{% icon "ArrowLeft" %}รอส่งมอบ</a>
+{% include "heading.html" %}<div class="split">
+<section class="panel stack"><h2>{{ claim|ref }} · {{ claim.claim_status }}</h2>{% include "item.html" %}
+<div class="facts"><div>ผู้รับ<strong>{{ claim.claimant.first_name }} {{ claim.claimant.last_name }}</strong></div>
+<div>บัญชีผู้รับ<strong>{{ claim.claimant|ref }}</strong></div><div>แหล่งที่มา<strong>{% if claim.report %}รายการแจ้งพบ {{ claim.report|ref }}{% else %}ประกาศ {{ post|ref }}{% endif %}</strong></div></div>
+<p class="callout warn">ตรวจเลขคำขอและผู้รับให้ตรงกับข้อมูลข้างต้นก่อนส่งของ</p></section>
+<form method="post" class="panel stack" data-confirm="ยืนยันการส่งมอบและปิดเฉพาะรายการที่เกี่ยวข้องหรือไม่">{% csrf_token %}{% include "fields.html" %}<button class="button primary">{% icon "Handshake" %}บันทึกการส่งมอบ</button></form></div>
+{% endblock %}

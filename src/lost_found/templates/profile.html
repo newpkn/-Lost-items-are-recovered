@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block content %}
+<div class="narrow"><div class="panel stack">
+<div class="center"><div class="round">{{ person.first_name|first }}</div><h2>{{ person.first_name }} {{ person.last_name }}</h2><p>{{ person|ref }} · {{ title }}</p></div>
+<div class="facts"><div>อีเมล<strong>{{ person.email }}</strong></div><div>เบอร์โทรศัพท์<strong>{{ person.phone_number }}</strong></div>
+{% if staff %}<div>จุดรับคืน<strong>{{ staff.return_point }}</strong></div><div>สิทธิ์<strong>ระดับ {{ level }}</strong></div>{% endif %}</div>
+<a class="button plain" href="{% url 'own' %}">{% icon "FileText" %} {% if staff %}ประกาศที่ลงแทน{% else %}ประกาศของฉัน{% endif %}</a>
+{% if member %}<a class="button plain" href="{% url 'my_claims' %}">คำขอของฉัน</a><a class="button plain" href="{% url 'notifications' %}">การแจ้งเตือน</a>
+{% elif level == 1 %}<a class="button plain" href="{% url 'team' %}">จัดการเจ้าหน้าที่</a>{% endif %}
+<form action="{% url 'logout' %}" method="post" data-confirm="ออกจากระบบบัญชีนี้หรือไม่">{% csrf_token %}<button class="button danger wide">{% icon "LogOut" %} ออกจากระบบ</button></form>
+</div></div>{% endblock %}

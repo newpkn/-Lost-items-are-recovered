@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}
+{% include "heading.html" %}<div class="stack">
+<section class="panel"><h2>รอรับฝาก <small>{{ waiting|length }} รายการ</small></h2>{% for post in waiting %}<a class="line" href="{% url 'review' post.pk %}">{% include "item.html" %}<span class="button plain">ตรวจรับฝาก {% icon "ChevronRight" %}</span></a>{% empty %}{% include "empty.html" with label="ไม่มีของรอรับฝาก" %}{% endfor %}</section>
+<section class="panel"><h2>รอตรวจประกาศ <small>{{ ready|length }} รายการ</small></h2>{% for post in ready %}<a class="line" href="{% url 'review' post.pk %}">{% include "item.html" %}<span class="button plain">ตรวจประกาศ {% icon "ChevronRight" %}</span></a>{% empty %}{% include "empty.html" with label="ไม่มีประกาศรอตรวจ" %}{% endfor %}</section>
+</div>{% endblock %}

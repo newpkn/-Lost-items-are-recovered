@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}
+<div class="narrow"><a class="back" href="{% url 'my_claims' %}">{% icon 'ArrowLeft' %} คำขอของฉัน</a>
+<section class="panel stack"><div class="center">{% include "claim_status.html" %}<p class="mt-3">เลขอ้างอิงคำขอ</p><h1 class="ticket">{{ claim|ref }}</h1></div>
+{% include "item.html" %}<div class="facts">
+<div>ผู้รับ<strong>{{ member.first_name }} {{ member.last_name }}</strong></div>
+<div>จุดรับคืน<strong>{% firstof claim.handover.return_point claim.found_post.return_point claim.report.return_point %}</strong></div></div>
+{% if claim.handover %}<p class="callout ok">{{ claim.handover|ref }} · {{ claim.handover.handed_at|thai }}</p>
+{% else %}<div class="callout">แสดงเลขอ้างอิงนี้ พร้อมหลักฐานยืนยันตัวตนต่อเจ้าหน้าที่ที่จุดรับคืน</div>{% endif %}</section></div>
+{% endblock %}

@@ -1,0 +1,3 @@
+<div class="item">
+{% if post.image_path and post.post_status != "คืนแล้ว" %}<img class="thumb" src="{% url 'picture' post.pk %}" alt="">{% else %}<div class="thumb">{% icon "PackageOpen" %}</div>{% endif %}
+<div><strong>{{ post.item_name }}</strong><small>{{ post|ref }} · {{ post.place_text }} · {{ post.event_date|thai }}</small></div></div>

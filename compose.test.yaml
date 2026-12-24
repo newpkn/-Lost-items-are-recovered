@@ -1,0 +1,36 @@
+# Independent, temporary MySQL. No host ports and no production volume.
+name: lost-and-found-web-app-tests
+services:
+  test-db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: recovery_sandbox
+      MYSQL_ROOT_PASSWORD: ${TEST_DB_PASSWORD:?Set a temporary test password}
+      MYSQL_ROOT_HOST: "%"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 2s
+      timeout: 4s
+      retries: 45
+
+  tests:
+    image: lost-and-found-web-app-web
+    pull_policy: never
+    depends_on:
+      test-db:
+        condition: service_healthy
+    volumes:
+      - ./src:/app:ro
+    environment:
+      DJANGO_SECRET_KEY: ${TEST_DB_PASSWORD:?Set a temporary test password}
+      MYSQL_HOST: test-db
+      MYSQL_DATABASE: recovery_sandbox
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ${TEST_DB_PASSWORD:?Set a temporary test password}
+    command: python manage.py test --noinput --verbosity 2
+
+networks:
+  default:
+    internal: true

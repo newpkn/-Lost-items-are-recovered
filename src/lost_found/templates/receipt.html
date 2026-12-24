@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block content %}
+<section class="narrow panel stack"><div class="center"><div class="round success">{% icon "CircleCheck" %}</div><h1>{{ title }}</h1><p>เลขส่งมอบ {{ row|ref }} · เลขคำขอ {{ claim|ref }}</p></div>
+{% include "item.html" %}<div class="facts">
+<div>ผู้รับ<strong>{{ claim.claimant.first_name }} {{ claim.claimant.last_name }}</strong></div>
+<div>ผู้ส่งมอบ<strong>{{ row.handover_staff.first_name }} {{ row.handover_staff.last_name }}</strong></div>
+<div>จุดส่งมอบ<strong>{{ row.return_point }}</strong></div><div>วันเวลา<strong>{{ row.handed_at|thai }}</strong></div></div>
+<div class="callout ok">ปิดรายการแล้ว · {{ post|ref }} {% if claim.report %}และ {{ claim.report|ref }}{% elif row.lost_post %}และ {{ row.lost_post|ref }}{% endif %}</div>
+<a class="button primary" href="{% url 'history' %}">ดูประวัติการส่งมอบ</a></section>{% endblock %}

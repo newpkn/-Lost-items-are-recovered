@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% block content %}
+<div class="narrow"><section class="panel stack">
+<div class="center"><div class="round">{% if mode == 'staff' %}{% icon "ShieldCheck" %}{% elif mode == 'register' %}{% icon "UserRoundPlus" %}{% else %}{% icon "UserRound" %}{% endif %}</div>
+<h1>{{ title }}</h1><p>{% if mode == 'staff' %}สำหรับเจ้าหน้าที่ผู้ดูแลจุดรับคืน{% elif mode == 'register' %}ใช้บัญชีเดียวสำหรับแจ้งหาย แจ้งพบ และขอรับคืน{% else %}ลงประกาศและติดตามคำขอรับคืนของคุณ{% endif %}</p></div>
+<form method="post" class="stack">{% csrf_token %}
+{% include 'fields.html' %}
+<button class="button primary wide">{% if mode == 'register' %}สมัครสมาชิก{% else %}เข้าสู่ระบบ{% endif %}{% icon 'ArrowRight' %}</button></form>
+<div class="center fine">
+{% if mode == 'staff' %}{% if first %}<a href="{% url 'setup' %}">ตั้งค่าบัญชีเจ้าหน้าที่คนแรก</a><hr>{% endif %}<a href="{% url 'login' %}">เข้าสู่ระบบผู้ใช้ทั่วไป</a>
+{% elif mode == 'register' %}มีบัญชีแล้ว? <a href="{{ next_url }}">เข้าสู่ระบบ</a>
+{% else %}ยังไม่มีบัญชี? <a href="{{ next_url }}">สมัครสมาชิก</a><hr><a href="{% url 'staff_login' %}">{% icon 'ShieldCheck' %} เข้าสู่ระบบเจ้าหน้าที่</a>{% endif %}</div></section></div>
+{% endblock %}

@@ -1,0 +1,56 @@
+{% load static %}<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{ title }} · ของหายได้คืน</title>
+<link rel="icon" href="{% static 'art/logo.svg' %}">
+<link rel="stylesheet" href="{% static 'bootstrap.min.css' %}">
+<link rel="stylesheet" href="{% static 'site.css' %}">
+<script defer src="{% static 'site.js' %}"></script>
+</head>
+<body>
+<header class="top"><div class="wrap bar">
+<a class="brand" href="/"><img src="/static/art/logo.svg" alt="">ของหายได้คืน</a>
+<nav id="navigation" class="navlinks" aria-label="เมนูหลัก">
+{% if staff %}
+{% if level <= 2 %}<a href="{% url 'reviews' %}" data-page="reviews">ตรวจประกาศ</a>
+<a href="{% url 'reports' %}" data-page="reports">แจ้งพบ</a>
+<a href="{% url 'queue' %}" data-page="queue">คำขอคืน</a>
+<a href="{% url 'handovers' %}" data-page="handovers">ส่งมอบ</a>{% endif %}
+<a href="{% url 'own' %}" data-page="own">ลงแทน</a>
+{% if level == 1 %}<a href="{% url 'team' %}" data-page="team">เจ้าหน้าที่</a>{% endif %}
+{% else %}
+<a href="/" data-page="home">ค้นหาประกาศ</a>
+{% if member %}
+<a href="{% url 'own' %}" data-page="own">ประกาศของฉัน</a>
+<a href="{% url 'matches' %}" data-page="matches">คู่แนะนำ</a>
+<a href="{% url 'my_claims' %}" data-page="my_claims">คำขอของฉัน</a>
+{% else %}<a href="{% url 'register' %}" data-page="register">สมัครสมาชิก</a>
+<a class="mobile" href="{% url 'staff_login' %}">สำหรับเจ้าหน้าที่</a>{% endif %}
+{% endif %}
+{% if person %}<a class="mobile" href="{% url 'profile' %}">บัญชีของฉัน</a>{% endif %}
+<a class="mobile" href="{% url 'new' %}">ลงประกาศ</a>
+</nav>
+<div class="tools">
+{% if member %}<a class="bell{% if has_updates %} unread{% endif %}" href="{% url 'notifications' %}" aria-label="การแจ้งเตือน">{% icon "Bell" %}</a>{% endif %}
+{% if person %}<a class="who" href="{% url 'profile' %}" aria-label="บัญชีของฉัน"><span class="avatar">{{ person.first_name|first }}</span><span class="desktop">{{ person.first_name|truncatechars:9 }}</span></a>
+{% else %}<a class="login" href="{% url 'login' %}">เข้าสู่ระบบ</a>{% endif %}
+<a class="button primary desktop" href="{% url 'new' %}">{% icon "Plus" %} {% if staff %}ลงแทน{% else %}ลงประกาศ{% endif %}</a>
+<button type="button" class="mobile menu" aria-controls="navigation" aria-expanded="false" aria-label="เปิดเมนู">{% icon "Menu" %}</button>
+</div></div></header>
+<main class="wrap" data-section="{{ section }}">
+{% for message in messages %}<div role="status" class="callout {% if message.tags == 'error' %}bad{% else %}ok{% endif %}">{% icon "Info" %} {{ message }}</div>{% endfor %}
+{% block content %}{% endblock %}
+</main>
+<footer class="wrap"><span>ของหายได้คืน · จุดรับคืนสิ่งของ</span>{% if not person %}<a href="{% url 'staff_login' %}">{% icon "ShieldCheck" %} สำหรับเจ้าหน้าที่</a>{% elif staff %}<a href="{% url 'profile' %}">{{ staff.return_point }} · ระดับ {{ level }}</a>{% else %}<a href="{% url 'profile' %}">{% icon "UserRound" %} บัญชีของฉัน</a>{% endif %}</footer>
+<nav class="dock mobile" aria-label="ทางลัด">
+{% if staff %}
+{% if level <= 2 %}<a href="{% url 'reviews' %}" data-page="reviews">{% icon "ClipboardCheck" %}ประกาศ</a><a href="{% url 'reports' %}" data-page="reports">{% icon "Inbox" %}แจ้งพบ</a><a href="{% url 'queue' %}" data-page="queue">{% icon "ListChecks" %}คำขอ</a><a href="{% url 'handovers' %}" data-page="handovers">{% icon "Handshake" %}ส่งมอบ</a>{% else %}<a href="{% url 'own' %}" data-page="own">{% icon "FileText" %}ประกาศ</a><a href="{% url 'new' %}">{% icon "Plus" %}ลงแทน</a>{% endif %}
+<a href="{% url 'profile' %}" data-page="profile">{% icon "CircleUserRound" %}บัญชี</a>
+{% else %}
+<a href="/" data-page="home">{% icon "Search" %}ค้นหา</a><a href="{% url 'new' %}"><span>{% icon "Plus" %}</span>ลงประกาศ</a>
+{% if member %}<a href="{% url 'own' %}" data-page="own">{% icon "FileText" %}ของฉัน</a><a href="{% url 'my_claims' %}" data-page="my_claims">{% icon "PackageCheck" %}คำขอคืน</a>{% else %}
+<a href="{% url 'register' %}" data-page="register">{% icon "UserRoundPlus" %}สมัครสมาชิก</a><a href="{% url 'staff_login' %}">{% icon "ShieldCheck" %}เจ้าหน้าที่</a>{% endif %}
+{% endif %}
+</nav>
+</body></html>

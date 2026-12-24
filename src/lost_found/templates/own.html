@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}
+<div class="heading"><h1>{{ title }}</h1><a class="button primary" href="{% url 'new' %}">{% icon "Plus" %}ลงประกาศ</a></div>
+<section class="panel">{% for post in posts %}<div class="line"><div>{% include "item.html" %}{% if post.review_note and post.post_status == 'ขอให้แก้ไข' %}<p class="callout warn">{{ post.review_note }}</p>{% endif %}</div>
+<div class="actions">{% include "status.html" with status=post.post_status %}
+{% if post.post_status == "เผยแพร่แล้ว" %}<a class="button plain" href="{% url 'detail' post.pk %}">ดูประกาศ</a>{% if member and post.post_type == "ของหาย" %}<a class="button plain" href="{% url 'matches' %}?post={{ post.pk }}">ดูคู่แนะนำ</a>{% endif %}
+{% elif post.post_status == "ขอให้แก้ไข" or post.post_status == "รอตรวจสอบ" and not post.received_at %}<a class="button plain" href="{% url 'edit' post.pk %}">{% icon "Pencil" %}แก้ไข</a>
+{% elif post.received_at and post.post_status != 'คืนแล้ว' %}<small>รับฝากแล้ว</small>{% endif %}</div></div>
+{% empty %}{% include 'empty.html' with label="ยังไม่มีประกาศของคุณ" %}{% endfor %}</section>
+{% endblock %}

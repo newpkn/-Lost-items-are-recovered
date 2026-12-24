@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<form method="get" id="search">
+<section class="hero">
+<div class="hero-copy"><h1>กำลังหาอะไรอยู่?</h1><p><span class="desktop">ตามหาของที่หาย หรือช่วยส่งของที่พบคืนเจ้าของ</span><span class="mobile">หาของหาย ช่วยคืนของที่พบ</span></p>
+<div class="searchbar">{% icon "Search" %}<input type="search" aria-label="ค้นหาชื่อสิ่งของหรือสถานที่" name="q" maxlength="200" placeholder="ชื่อสิ่งของหรือสถานที่" value="{{ keyword }}"><button class="button primary">ค้นหา</button></div></div>
+<img src="/static/art/hero.svg" class="hero-art" alt=""></section>
+<section class="toolbar" id="results"><h2>{% if filtered %}ผลการค้นหา{% else %}ประกาศล่าสุด{% endif %} <small>{{ results.paginator.count }} รายการ</small></h2>
+<div class="filters"><div class="segments">
+<input type="hidden" name="kind" value="{{ kind }}">
+<button type="button" data-kind="" class="{% if not kind %}selected{% endif %}">ทั้งหมด</button>
+<button type="button" data-kind="เก็บของได้" class="{% if kind == 'เก็บของได้' %}selected{% endif %}">เก็บของได้</button>
+<button type="button" data-kind="ของหาย" class="{% if kind == 'ของหาย' %}selected{% endif %}">ของหาย</button>
+</div><button type="button" class="button plain" aria-label="ตัวกรอง" aria-controls="filterbox" aria-expanded="{% if selected %}true{% else %}false{% endif %}" data-filters>{% icon "SlidersHorizontal" %}<span class="desktop">ตัวกรอง</span>{% if selected %} {{ selected }}{% endif %}</button></div></section>
+<section class="panel filterbox" id="filterbox" {% if not selected %}hidden{% endif %}>
+{% for key,label,value,choices in options %}<label>{{ label }}<select name="{{ key }}"><option value="">ทั้งหมด</option>{% for option in choices %}<option {% if value == option %}selected{% endif %}>{{ option }}</option>{% endfor %}</select></label>{% endfor %}
+<button class="button primary">ใช้ตัวกรอง</button><a class="button text" href="/">{% icon "RotateCcw" %}ล้างตัวกรอง</a></section>
+</form>
+{% if results %}
+<div class="grid-cards">
+{% for post in results %}
+<a class="tile" href="{% url 'detail' post.post_id %}">{% include "art.html" %}<div class="tile-copy"><h3>{{ post.item_name }} {% icon "ArrowUpRight" %}</h3><p>{% icon "MapPin" %} {{ post.place_text }}</p><p>{% icon "CalendarDays" %} {{ post.event_date|thai }}{% if post.event_time %} · {{ post.event_time|time:"H.i" }} น.{% endif %}</p></div></a>
+{% endfor %}</div>
+{% if results.has_other_pages %}<div class="pager">{% if results.has_previous %}<a href="{% querystring page=results.previous_page_number %}#results">ก่อนหน้า</a>{% endif %}<span>หน้า {{ results.number }} จาก {{ results.paginator.num_pages }}</span>{% if results.has_next %}<a href="{% querystring page=results.next_page_number %}#results">ถัดไป {% icon "ChevronRight" %}</a>{% endif %}</div>{% endif %}
+{% else %}
+<section class="panel empty">
+<div class="round">{% if filtered %}{% icon "Search" %}{% else %}{% icon "Inbox" %}{% endif %}</div>
+{% if filtered %}<h2>ไม่พบประกาศที่ตรงกัน</h2><p>ลองใช้คำค้นอื่น หรือเลือกหมวดหมู่ให้กว้างขึ้น</p><a class="button plain" href="/">ดูประกาศทั้งหมด</a>
+{% else %}<h2>ยังไม่มีประกาศ</h2><p>เมื่อเจ้าหน้าที่อนุมัติแล้ว ประกาศจะปรากฏที่นี่</p>
+{% if not staff %}<div class="actions"><a class="button primary" href="{% url 'new' %}">{% icon "Search" %}แจ้งของหาย</a><a class="button plain" href="{% url 'new' %}?type=found">{% icon "PackageOpen" %}แจ้งเก็บของได้</a></div>
+{% else %}<a class="button primary" href="{% url 'new' %}">ลงประกาศแทน</a>{% endif %}
+{% endif %}</section>
+{% endif %}
+{% endblock %}

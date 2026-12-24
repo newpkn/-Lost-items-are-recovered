@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{% url 'own' %}">{% icon "ArrowLeft" %} ประกาศของฉัน</a>
+{% include "heading.html" with caption="ช่องที่มี * จำเป็นต้องกรอก" %}
+{% if post.review_note %}<div class="callout warn">หมายเหตุจากเจ้าหน้าที่ · {{ post.review_note }}</div>{% endif %}
+<form class="split" method="post" enctype="multipart/form-data">{% csrf_token %}
+<section class="panel stack">
+{% if member and not editing %}<div class="segments"><a href="{% url 'new' %}" {% if post.post_type == 'ของหาย' %}class="selected"{% endif %}>{% icon 'Search' %} ของหาย</a><a href="?type=found" {% if post.post_type == 'เก็บของได้' %}class="selected"{% endif %}>{% icon 'PackageOpen' %} เก็บของได้</a></div>{% endif %}
+<h3>{% icon 'Eye' %} ข้อมูลที่แสดงในประกาศ</h3>
+{{ form.non_field_errors }}
+{% include "field.html" with field=form.item_name %}
+<div class="duo">{% include "field.html" with field=form.category_text %}{% include "field.html" with field=form.color_text %}</div>
+<div class="duo">{% include "field.html" with field=form.event_date %}{% include "field.html" with field=form.event_time %}</div>
+{% include "field.html" with field=form.place_text %}
+{% include "field.html" with field=form.public_detail %}
+{% if post.image_path %}<img class="preview" src="{% url 'picture' post.pk %}" alt="ภาพเดิม">{% endif %}
+{% include "field.html" with field=form.picture %}
+<small>เลือกภาพที่ไม่เปิดเผยตำหนิหรือจุดสังเกตลับ</small></section>
+<aside class="panel stack"><div class="private stack"><h3>{% icon "LockKeyhole" %} เฉพาะเจ้าหน้าที่</h3><p>ข้อมูลนี้ใช้ตรวจสอบเจ้าของและจะไม่ปรากฏบนหน้าประกาศ</p>{% include "field.html" with field=form.private_detail %}</div>
+<div class="callout">{% icon 'ClipboardCheck' %}{% if post.post_type == 'เก็บของได้' %}กรุณานำสิ่งของไปฝากที่จุดรับคืนก่อนเผยแพร่ประกาศ{% else %}เจ้าหน้าที่จะตรวจสอบประกาศก่อนเผยแพร่{% endif %}</div>
+<button class="button primary">{% icon "Send" %} ส่งประกาศให้ตรวจ</button><a class="button text" href="{% url 'own' %}">ยกเลิก</a></aside></form>
+{% endblock %}
