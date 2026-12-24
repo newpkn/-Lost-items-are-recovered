@@ -27,6 +27,11 @@ def thai(value):
 
 
 @register.filter
+def day(value):
+    return thai(timezone.localtime(value).date())
+
+
+@register.filter
 def ref(obj):
     names = dict(Account="U", Staff="S", Post="P", FoundReport="R", Claim="C", Handover="H")
     return f"{names[type(obj).__name__]}{obj.pk:03d}"

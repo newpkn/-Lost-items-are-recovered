@@ -269,7 +269,7 @@ class ClaimForm(forms.Form):
 
 
 class ChatForm(forms.Form):
-    body = forms.CharField(label="ข้อความ", max_length=1000, widget=forms.Textarea(attrs={"rows": 3}))
+    body = forms.CharField(label="ข้อความ", max_length=1000, widget=forms.Textarea(attrs={"rows": 2}))
 
 
 class DeliveryForm(forms.Form):

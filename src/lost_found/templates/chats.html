@@ -1,5 +1,5 @@
-{% extends "base.html" %}{% block content %}{% include "heading.html" %}
-<section class="panel">{% for u in people %}<a class="line" href="{% url 'chat_reply' u.pk %}"><div><strong>{{ u.first_name }} {{ u.last_name }} · {{ u|ref }}</strong><small>{{ u.last_body|truncatechars:80 }}</small><small>{{ u.last_at|thai }}</small></div>
-<div class="actions">{% if u.waiting %}<span class="pill red">ยังไม่อ่าน {{ u.waiting }}</span>{% endif %}{% icon 'ChevronRight' %}</div></a>
+{% extends "base.html" %}{% block content %}{% include "heading.html" with caption="กล่องข้อความร่วมของเจ้าหน้าที่ระดับ 1 และ 2" %}
+<section class="panel inbox">{% for u in people %}<a class="line" href="{% url 'chat_reply' u.pk %}"><span class="avatar" aria-hidden="true">{{ u.first_name|first }}</span><div><strong>{{ u.first_name }} {{ u.last_name }}</strong><small>{{ u|ref }} · {{ u.last_at|thai }}</small><p>{% if u.last_staff %}แอดมิน: {% endif %}{{ u.last_body|truncatechars:80 }}</p></div>
+<div class="actions">{% if u.waiting %}<span class="pill yellow">ยังไม่ได้อ่าน {{ u.waiting }}</span>{% else %}<span class="pill blue">อ่านแล้ว</span>{% endif %}<span class="button plain">เปิดแชต</span></div></a>
 {% empty %}{% include "empty.html" with label="ยังไม่มีข้อความจากผู้ใช้" %}{% endfor %}</section>
 {% if people.paginator.num_pages > 1 %}<nav class="pager" aria-label="หน้า">{% if people.has_previous %}<a class="button plain" href="?page={{ people.previous_page_number }}">ใหม่กว่า</a>{% endif %}<span>หน้า {{ people.number }} จาก {{ people.paginator.num_pages }}</span>{% if people.has_next %}<a class="button plain" href="?page={{ people.next_page_number }}">เก่ากว่า</a>{% endif %}</nav>{% endif %}{% endblock %}

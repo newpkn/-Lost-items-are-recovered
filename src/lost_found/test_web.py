@@ -499,11 +499,17 @@ class WebTests(TestCase):
         self.assertNotContains(self.visit("chat"), "ขอถาม")
 
         self.as_user(self.officer)
-        self.assertContains(self.visit("chats"), "ยังไม่อ่าน 1")
+        inbox = self.visit("chats")
+        self.assertContains(inbox, "ยังไม่ได้อ่าน 1")
+        self.assertNotContains(inbox, "แอดมิน: ")
         self.assertContains(self.visit("reviews"), 'data-page="chats" class="unread"')
         self.assertContains(self.visit("chat_reply", self.owner.pk), "&lt;b&gt;ขอถาม&lt;/b&gt;")
-        self.assertNotContains(self.visit("chats"), "ยังไม่อ่าน")
+        inbox = self.visit("chats")
+        self.assertNotContains(inbox, "ยังไม่ได้อ่าน")
+        self.assertContains(inbox, "อ่านแล้ว")
         self.send(url, body="สอบถามได้เลย")
+        self.assertContains(self.visit("chats"), "แอดมิน: สอบถามได้เลย")
+        self.assertContains(self.visit("chat_reply", self.owner.pk), "<strong>แอดมิน</strong>")  # UI-38: no staff name
         self.assertEqual(ChatMessage.objects.latest("pk").staff, self.officer)
 
         self.as_user(self.finder)

@@ -1,11 +1,15 @@
-{% extends "base.html" %}{% block content %}<div class="narrow">
-{% if staff %}<a class="back" href="{% url 'chats' %}">{% icon 'ArrowLeft' %}แชตจากผู้ใช้</a>{% include "heading.html" %}
-{% else %}{% include "heading.html" with caption="สอบถามเรื่องประกาศ การรับคืน หรือการใช้งานเว็บไซต์" %}{% endif %}
+{% extends "base.html" %}{% block content %}
+{% if staff %}<a class="back" href="{% url 'chats' %}">{% icon 'ArrowLeft' %}แชตของผู้ใช้</a>{% include "heading.html" with caption=other|ref %}
+{% else %}{% include "heading.html" with caption="สอบถามเรื่องประกาศ การแจ้งพบ หรือการขอรับคืน" %}{% endif %}
 <section class="panel stack">
 <div id="chat-log" class="chatlog" role="log" aria-label="ข้อความ" tabindex="0">
 {% if clipped %}<small>แสดง {{ shown }} ข้อความล่าสุด</small>{% endif %}
-{% for m in rows %}<div class="bubble{% if staff and m.staff_id or member and not m.staff_id %} mine{% endif %}"><p class="multiline">{{ m.body }}</p><small>{% if m.staff_id %}แอดมิน{% if staff %} {{ m.staff.first_name }}{% endif %}{% elif staff %}{{ other.first_name }}{% else %}คุณ{% endif %} · {{ m.sent_at|thai }}</small></div>
+{% for m in rows %}{% ifchanged %}<p class="day">{{ m.sent_at|day }}</p>{% endifchanged %}
+{% if m.staff_id %}<div class="message{% if staff %} mine{% endif %}">{% if not staff %}<span class="avatar" aria-hidden="true">A</span>{% endif %}<div><strong>แอดมิน</strong>
+{% else %}<div class="message{% if not staff %} mine{% endif %}">{% if staff %}<span class="avatar" aria-hidden="true">{{ other.first_name|first }}</span>{% endif %}<div><strong{% if not staff %} class="visually-hidden"{% endif %}>{% if staff %}{{ other.first_name }} {{ other.last_name }}{% else %}คุณ{% endif %}</strong>
+{% endif %}<div class="said"><p class="bubble multiline">{{ m.body }}</p><small>{{ m.sent_at|date:"H.i" }} น.</small></div></div></div>
 {% empty %}<p class="center">ยังไม่มีข้อความ พิมพ์คำถามของคุณด้านล่างได้เลย</p>{% endfor %}</div>
-<form method="post" class="stack">{% csrf_token %}{% include "fields.html" %}
-<small>{% if staff %}อย่าเปิดเผยจุดสังเกตลับ หลักฐาน หรือข้อมูลของผู้ใช้คนอื่นในแชต{% else %}อย่าส่งรหัสผ่านหรือรหัส OTP ในแชต การขอรับคืนต้องยื่นคำขอที่หน้าประกาศ{% endif %}</small>
-<button class="button primary">{% icon "Send" %}ส่งข้อความ</button></form></section></div>{% endblock %}
+<form method="post" class="chatform">{% csrf_token %}{{ form.non_field_errors }}
+<div class="field{% if form.body.errors %} invalid{% endif %}"><label class="visually-hidden" for="{{ form.body.id_for_label }}">{{ form.body.label }}</label>{{ form.body }}{{ form.body.errors }}</div>
+<button class="button primary" aria-label="{% if staff %}ส่งคำตอบ{% else %}ส่ง{% endif %}">{% icon "Send" %}<span class="desktop">{% if staff %}ส่งคำตอบ{% else %}ส่ง{% endif %}</span></button>
+<small>{% if staff %}ผู้ใช้จะเห็นชื่อผู้ตอบเป็น “แอดมิน” อย่าเปิดเผยจุดสังเกตลับ หลักฐาน หรือข้อมูลของผู้ใช้คนอื่นในแชต{% else %}อย่าส่งรหัสผ่านหรือรหัส OTP ในแชต การขอรับคืนต้องยื่นคำขอที่หน้าประกาศ{% endif %}</small></form></section>{% endblock %}

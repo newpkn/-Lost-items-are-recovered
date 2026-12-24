@@ -17,6 +17,7 @@ def conversation(request, user, template_title, section, here):
     """Show one member's conversation, or add a message to it. Callers check who may see it."""
     thread = ChatMessage.objects.filter(user=user)
     form = ChatForm(request.POST or None)
+    form.fields["body"].widget.attrs["placeholder"] = "พิมพ์คำตอบ" if request.staff else "พิมพ์ข้อความถึงแอดมิน"
     if request.method == "POST" and form.is_valid():
         lock_submitter(request)
         body = form.cleaned_data["body"]
@@ -28,7 +29,7 @@ def conversation(request, user, template_title, section, here):
         if not repeated:
             ChatMessage.objects.create(user=user, staff=request.staff, body=body)
         return redirect(here)
-    rows = list(thread.select_related("staff").order_by("-pk")[:SHOWN])[::-1]
+    rows = list(thread.order_by("-pk")[:SHOWN])[::-1]
     if request.method == "GET" and rows:
         # A message newer than this page stays unread. Older ones beyond SHOWN also become
         # read: no page lists them, so their unread mark could never be cleared.
@@ -51,8 +52,9 @@ def inbox(request):
         waiting=Count("chat_messages", filter=Q(chat_messages__staff__isnull=True,
                                                 chat_messages__read_at__isnull=True)),
         last_body=Subquery(latest.values("body")[:1]),
+        last_staff=Subquery(latest.values("staff_id")[:1]),
     ).filter(last_at__isnull=False).order_by("-last_at")
-    return page(request, "chats", "แชตจากผู้ใช้", "chats",
+    return page(request, "chats", "แชตของผู้ใช้", "chats",
                 people=Paginator(people, 20).get_page(request.GET.get("page")))
 
 
