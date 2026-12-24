@@ -126,5 +126,8 @@ def receive(request, pk):
         report.save()
         messages.success(request, "รับฝากแล้ว รายการนี้ปรากฏในการแจ้งเตือนของเจ้าของประกาศแล้ว")
         return redirect("reports")
+    person = report.reporter_user
+    reporter = f"{person.first_name} {person.last_name}" if person else report.reporter_name
     return page(request, "receive", "ยืนยันรับฝากจากการแจ้งพบ", "reports",
-                report=report, post=report.lost_post, receipt_form=receipt_form)
+                report=report, post=report.lost_post, receipt_form=receipt_form,
+                reporter=reporter or "ไม่ทราบชื่อ")
