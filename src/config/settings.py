@@ -61,7 +61,9 @@ USE_TZ = True
 STATIC_URL = "/static/"
 MEDIA_ROOT = BASE_DIR / "media"
 SESSION_ENGINE = "django.contrib.sessions.backends.file"
-SESSION_COOKIE_AGE = 8 * 3600
+# Ends after 30 idle minutes: every request renews the expiry (NFR-1.9).
+SESSION_COOKIE_AGE = 30 * 60
+SESSION_SAVE_EVERY_REQUEST = True
 SESSION_COOKIE_HTTPONLY = True
 MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 # Local development only. A live deployment needs email/SMS providers.

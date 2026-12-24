@@ -1,12 +1,14 @@
 """Exercise the HTTP flows only inside Django's disposable test database."""
 from datetime import timedelta
 from io import BytesIO
+from os import utime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import time
 from unittest import mock
 
 from PIL import Image
+from django.contrib.sessions.backends.file import SessionStore
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -240,3 +242,21 @@ class WebTests(TestCase):
         with mock.patch("time.time", return_value=time() + 290):
             self.send("/verify/", otp=state["otp"])
         self.assertTrue(Account.objects.get().phone_verified)
+
+    @override_settings(SESSION_ENGINE="django.contrib.sessions.backends.file")
+    def test_session_ends_after_thirty_idle_minutes(self):
+        self.people()
+        self.as_user(self.owner)
+
+        def idle(minutes):
+            # Age the server-side session file as if nothing had touched it.
+            path = Path(SessionStore(self.client.session.session_key)._key_to_file())
+            stamp = path.stat().st_mtime - minutes * 60
+            utime(path, (stamp, stamp))
+
+        self.visit("profile")
+        for _ in range(3):
+            idle(20)
+            self.visit("profile")
+        idle(31)
+        self.assertEqual(self.client.get(reverse("profile")).status_code, 302)
