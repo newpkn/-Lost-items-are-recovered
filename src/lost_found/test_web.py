@@ -7,15 +7,20 @@ from tempfile import TemporaryDirectory
 from threading import Barrier, Thread
 from time import sleep, time
 from unittest import mock
+from urllib.error import HTTPError
+from urllib.parse import parse_qs
 
 from PIL import Image
 from django.contrib.sessions.backends.file import SessionStore
+from django.core import mail
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connections
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from . import delivery
 from .choices import OTHER
 from .models import Account, ChatMessage, Staff, Post, PostStatus, PostType, Claim, FoundReport, Handover, ReportStatus
 
@@ -258,6 +263,122 @@ class WebTests(TestCase):
         with mock.patch("time.time", return_value=time() + 290):
             self.send("/verify/", otp=state["otp"])
         self.assertTrue(Account.objects.get().phone_verified)
+
+    def live(self):
+        """Turn on real sending; mail goes to Django's test outbox and SMS to a stand-in."""
+        cache.clear()
+        self.addCleanup(cache.clear)
+        live = self.settings(LOCAL_VERIFICATION=False, EMAIL_LIVE=True, SMS_LIVE=True, DEFAULT_FROM_EMAIL="web@example.org",
+                             SMS_API_KEY="key", SMS_API_SECRET="secret", SMS_SENDER="SMS.")
+        live.enable()
+        self.addCleanup(live.disable)
+        patch = mock.patch.object(delivery, "urlopen", side_effect=lambda *a, **k: BytesIO(
+            b'{"phone_number_list": [{"number": "66800000001"}]}'))
+        self.addCleanup(patch.stop)
+        return patch.start()
+
+    def emailed_link(self):
+        return next(line for line in mail.outbox[-1].body.splitlines() if line.startswith("http"))
+
+    def test_live_channels_send_and_never_show_the_codes(self):
+        sms = self.live()
+        self.send("/register/?next=%2Fposts%2Fnew%2F", **self.details)
+        state = self.client.session["verification"]
+        self.assertEqual(mail.outbox[0].to, [self.details["email"]])
+        request = sms.call_args.args[0]
+        self.assertEqual((request.full_url, request.get_method()), (delivery.SMS_URL, "POST"))
+        self.assertEqual(request.get_header("Authorization"), "Basic a2V5OnNlY3JldA==")
+        sent = parse_qs(request.data.decode())
+        self.assertEqual((sent["msisdn"], sent["sender"]), ([self.details["phone_number"]], ["SMS."]))
+        self.assertIn(state["otp"], sent["message"][0])
+        self.assertLessEqual(len(sent["message"][0]), 70)
+        shown = self.visit("verify")
+        self.assertNotContains(shown, state["otp"])
+        self.assertNotContains(shown, state["link"])
+        self.assertNotContains(shown, "โหมดทดสอบ")
+
+        link = self.emailed_link()
+        self.assertContains(self.client.get(link), self.details["email"])
+        self.assertFalse(Account.objects.get().email_verified)  # opening alone is not enough
+        self.assertIn("/verify/?next=", self.send(link).url)
+        self.assertTrue(Account.objects.get().email_verified)
+        self.assertEqual(self.send("/verify/?next=%2Fposts%2Fnew%2F", otp=state["otp"]).url,
+                         "/login/?next=%2Fposts%2Fnew%2F")
+
+    def test_emailed_link_works_in_another_browser_and_expires(self):
+        self.live()
+        self.send("/register/", **self.details)
+        link, other = self.emailed_link(), Client()
+        for bad in (link[:-3] + "x/", "/verify/nonsense/"):
+            self.assertContains(other.post(bad), "ลิงก์ไม่ถูกต้องหรือหมดอายุแล้ว")
+        with mock.patch("time.time", return_value=time() + 302):
+            self.assertContains(other.post(link), "ลิงก์ไม่ถูกต้องหรือหมดอายุแล้ว")
+        self.assertFalse(Account.objects.get().email_verified)
+        otp = self.client.session["verification"]["otp"]
+        self.send("/verify/", otp=otp)
+        self.assertEqual(other.post(link).url, "/login/")
+        # The first browser moves on by itself once both are verified.
+        self.assertRedirects(self.client.get("/verify/"), "/login/")
+
+    def test_sending_is_limited_and_only_for_what_is_missing(self):
+        sms = self.live()
+        self.send("/register/", **self.details)
+        first = self.client.session["verification"]
+        self.send("/verify/", resend="")
+        self.assertEqual((len(mail.outbox), sms.call_count), (1, 1))
+        self.assertEqual(self.client.session["verification"], first)  # the sent code still works
+        # Signing in elsewhere cannot get around the wait, nor receive a code to guess.
+        other = Client()
+        login = dict(identifier=self.details["email"], password=self.details["password"])
+        self.assertEqual(other.post("/login/", login).url, "/verify/")
+        self.assertEqual(sms.call_count, 1)
+        other.post("/verify/", {"otp": ""})
+        self.assertFalse(Account.objects.get().phone_verified)
+        self.send(self.emailed_link())
+        for n in range(6):
+            cache.delete(f"send-wait:{Account.objects.get().pk}")
+            self.send("/verify/", resend="")
+        self.assertEqual((len(mail.outbox), sms.call_count), (1, 5))
+
+    def test_failed_sending_is_reported_without_losing_the_account(self):
+        sms = self.live()
+        sms.side_effect = OSError
+        with mock.patch.object(delivery, "send_mail", side_effect=OSError), self.assertLogs("django.server") as logs:
+            self.send("/register/", **self.details)
+        shown = self.visit("verify")
+        self.assertContains(shown, "ส่งอีเมลไม่สำเร็จ")
+        self.assertContains(shown, "ส่ง SMS ไม่สำเร็จ")
+        self.assertTrue(Account.objects.exists())
+        for secret in (self.details["phone_number"], self.client.session["verification"]["otp"]):
+            self.assertNotIn(secret, "".join(logs.output))
+        sms.side_effect = lambda *a, **k: BytesIO(b'{"phone_number_list": [], "bad_phone_number_list": [{}]}')
+        with self.assertLogs("django.server"):
+            self.assertFalse(delivery.send_otp("0800000001", "123456"))
+        sms.side_effect = HTTPError(delivery.SMS_URL, 403, "", {}, BytesIO(b'{"error": {"name": "ERROR_USER_TRIAL"}}'))
+        with self.assertLogs("django.server") as logs:
+            self.assertFalse(delivery.send_otp("0800000001", "123456"))
+        self.assertIn("ERROR_USER_TRIAL", logs.output[0])
+
+    def test_wrong_codes_count_even_with_an_old_session(self):
+        self.send("/register/", **self.details)
+        state = self.client.session["verification"]
+        for n in range(5):
+            self.send("/verify/", otp="wrong")
+            session = self.client.session  # a parallel request would write back what it read
+            session["verification"] = state
+            session.save()
+        self.send("/verify/", otp=state["otp"])
+        self.assertFalse(Account.objects.get().phone_verified)
+
+    def test_registration_needs_a_way_to_verify(self):
+        with self.settings(LOCAL_VERIFICATION=False, EMAIL_LIVE=True, SMS_LIVE=False):
+            self.assertEqual(self.client.post("/register/", self.details).status_code, 200)
+        self.assertFalse(Account.objects.exists())
+        with self.settings(EMAIL_LIVE=True):  # email is sent, the OTP is still simulated
+            self.send("/register/", **self.details)
+            state, shown = self.client.session["verification"], self.visit("verify")
+        self.assertContains(shown, state["otp"])
+        self.assertNotContains(shown, state["link"])
 
     def test_lists_keep_both_sides_matching_and_allow_typing(self):
         self.people()

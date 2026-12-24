@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
+from django.core import signing
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db.models import Q
@@ -15,6 +16,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from .access import access, page
+from .delivery import send_link, send_otp
 from .forms import LoginForm, RegisterForm, StaffForm, PermissionsForm, SetupForm
 from .models import Account, Staff
 
@@ -29,12 +31,55 @@ def next_url(request, name):
     return reverse(name) + ("?" + urlencode({"next": target}) if target else "")
 
 
+VALID = 300  # NFR-1.8: the link and the OTP last 5 minutes.
+LINK_SALT = "verify-email"
+
+
+def can_verify():
+    """Each channel is either really sent or, in local development, shown on the page."""
+    return settings.LOCAL_VERIFICATION or (settings.EMAIL_LIVE and settings.SMS_LIVE)
+
+
+def allowed(key, limit, seconds):
+    cache.add(key, 0, seconds)
+    try:
+        return cache.incr(key) <= limit
+    except ValueError:  # Expired between the two calls.
+        return True
+
+
 def challenge(request, user):
-    # In local development only the registering browser can see the simulated inbox.
-    request.session["verification"] = {
-        "uid": user.pk, "link": secrets.token_urlsafe(24), "otp": f"{secrets.randbelow(1000000):06d}",
-        "expires": time.time() + 300, "tries": 0,
+    """Start a new link and OTP, and send what is not verified yet. False if nothing was sent."""
+    by_email = settings.EMAIL_LIVE and not user.email_verified
+    by_sms = settings.SMS_LIVE and not user.phone_verified
+    # Messages cost money and reach other people, so limit them per account and per address.
+    if (by_email or by_sms) and not (
+        allowed(f"send-wait:{user.pk}", 1, 60) and allowed(f"send-user:{user.pk}", 5, 3600)
+        and allowed(f"send-ip:{request.META.get('REMOTE_ADDR')}", 30, 3600)
+    ):
+        messages.error(request, "ขอรหัสบ่อยเกินไป กรุณารออย่างน้อย 1 นาทีแล้วลองอีกครั้ง")
+        if request.session.get("verification", {}).get("uid") != user.pk:
+            request.session["verification"] = {"uid": user.pk, "link": "", "otp": "", "expires": 0}
+        return False
+    state = request.session["verification"] = {
+        "uid": user.pk, "link": signing.dumps([user.pk, user.email, secrets.token_urlsafe(8)], salt=LINK_SALT),
+        "otp": f"{secrets.randbelow(1000000):06d}", "expires": time.time() + VALID,
     }
+    if by_email:
+        path = reverse("verify_email", args=[state["link"]])
+        target = destination(request)
+        if not send_link(user.email, request.build_absolute_uri(
+                path + ("?" + urlencode({"next": target}) if target else ""))):
+            messages.error(request, "ส่งอีเมลไม่สำเร็จ กรุณารอ 1 นาทีแล้วขอรหัสใหม่")
+    if by_sms and not send_otp(user.phone_number, state["otp"]):
+        messages.error(request, "ส่ง SMS ไม่สำเร็จ กรุณารอ 1 นาทีแล้วขอรหัสใหม่")
+    return True
+
+
+def finish(request):
+    request.session.pop("verification", None)
+    messages.success(request, "ยืนยันบัญชีครบแล้ว กรุณาเข้าสู่ระบบ")
+    return redirect(next_url(request, "login"))
 
 
 @access()
@@ -43,7 +88,7 @@ def register(request):
         return redirect("profile")
     form = RegisterForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        if not settings.LOCAL_VERIFICATION:
+        if not can_verify():
             form.add_error(None, "ยังไม่ได้ตั้งค่าบริการยืนยันอีเมลและโทรศัพท์")
         else:
             user = form.create()
@@ -57,17 +102,19 @@ def register(request):
 @access()
 def verify(request):
     state = request.session.get("verification")
-    if not state or not settings.LOCAL_VERIFICATION:
+    if not state or not can_verify():
         return redirect("login")
     accounts = Account.objects.all()
     if request.method == "POST":
         accounts = accounts.select_for_update()
     user = get_object_or_404(accounts, pk=state["uid"])
-    expired = state["expires"] <= time.time() or state["tries"] >= 5
+    # Counted outside the session: a session read before the row lock can be out of date.
+    tries = "otp-tries:" + state["link"]
+    expired = state["expires"] <= time.time() or cache.get(tries, 0) >= 5
     if request.method == "POST":
         if "resend" in request.POST:
-            challenge(request, user)
-            messages.success(request, "สร้างลิงก์และรหัสทดสอบชุดใหม่แล้ว")
+            if challenge(request, user):
+                messages.success(request, "สร้างลิงก์และรหัสชุดใหม่แล้ว")
         elif expired:
             messages.error(request, "รหัสหมดอายุ กรุณาขอรหัสใหม่")
         elif "email" in request.POST:
@@ -81,15 +128,40 @@ def verify(request):
             user.phone_verified = True
             user.save(update_fields=["phone_verified"])
         else:
-            state["tries"] += 1
-            request.session["verification"] = state
+            allowed(tries, 5, VALID)
             messages.error(request, "รหัส OTP ไม่ถูกต้อง")
-        if user.email_verified and user.phone_verified:
-            request.session.pop("verification", None)
-            messages.success(request, "ยืนยันบัญชีครบแล้ว กรุณาเข้าสู่ระบบ")
-            return redirect(next_url(request, "login"))
+    if user.email_verified and user.phone_verified:
+        return finish(request)
+    if request.method == "POST":
         return redirect(next_url(request, "verify"))
-    return page(request, "verify", "ยืนยันตัวตน", account=user, state=state, expired=expired)
+    # A code that was really sent must never also appear on the page.
+    return page(request, "verify", "ยืนยันตัวตน", account=user, expired=expired,
+                email_live=settings.EMAIL_LIVE, sms_live=settings.SMS_LIVE,
+                link="" if settings.EMAIL_LIVE else state["link"],
+                otp="" if settings.SMS_LIVE else state["otp"])
+
+
+@access()
+def verify_email(request, token):
+    """The emailed link. It may open in another browser, so it does not need the session."""
+    try:
+        uid, email, _ = signing.loads(token, salt=LINK_SALT, max_age=VALID)
+    except signing.BadSignature:
+        return page(request, "verify_email", "ยืนยันอีเมล", bad=True)
+    accounts = Account.objects.filter(pk=uid, email=email)
+    if request.method == "GET":
+        # Mail scanners open links by themselves, so only the button verifies.
+        return page(request, "verify_email", "ยืนยันอีเมล", account=get_object_or_404(accounts))
+    user = get_object_or_404(accounts.select_for_update())
+    user.email_verified = True
+    user.save(update_fields=["email_verified"])
+    here = request.session.get("verification", {}).get("uid") == user.pk
+    if user.phone_verified:
+        return finish(request)
+    if here:
+        messages.success(request, "ยืนยันอีเมลแล้ว")
+        return redirect(next_url(request, "verify"))
+    return page(request, "verify_email", "ยืนยันอีเมล", done=True)
 
 
 @access()
@@ -110,7 +182,7 @@ def login(request, employee=False):
         elif employee and not account.is_active:
             form.add_error(None, "บัญชีเจ้าหน้าที่นี้ถูกระงับ")
         elif not employee and not (account.email_verified and account.phone_verified):
-            if settings.LOCAL_VERIFICATION:
+            if can_verify():
                 challenge(request, account)
                 return redirect(next_url(request, "verify"))
             form.add_error(None, "ยังไม่ได้ยืนยันอีเมลและโทรศัพท์")

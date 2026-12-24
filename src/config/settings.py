@@ -66,7 +66,21 @@ SESSION_COOKIE_AGE = 30 * 60
 SESSION_SAVE_EVERY_REQUEST = True
 SESSION_COOKIE_HTTPONLY = True
 MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
-# Local development only. A live deployment needs email/SMS providers.
+# Local development only: a channel without a provider below is shown on the page instead.
 LOCAL_VERIFICATION = os.environ.get("LOCAL_VERIFICATION", "0") == "1"
+# Verification email (FR-1.3). Gmail needs an app password, shown with spaces.
+EMAIL_HOST = os.environ.get("EMAIL_HOST") or "smtp.gmail.com"
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+EMAIL_TIMEOUT = 10
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "").replace(" ", "")
+DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+EMAIL_LIVE = bool(EMAIL_HOST_USER and EMAIL_HOST_PASSWORD)
+# OTP by SMS (FR-1.4) through ThaiBulkSMS.
+SMS_API_KEY = os.environ.get("SMS_API_KEY", "")
+SMS_API_SECRET = os.environ.get("SMS_API_SECRET", "")
+SMS_SENDER = os.environ.get("SMS_SENDER") or "SMS."
+SMS_LIVE = bool(SMS_API_KEY and SMS_API_SECRET)
 DATA_UPLOAD_MAX_MEMORY_SIZE = 7 * 1024 * 1024
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

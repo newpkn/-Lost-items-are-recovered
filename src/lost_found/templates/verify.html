@@ -1,11 +1,11 @@
 {% extends "base.html" %}{% block content %}<div class="narrow"><section class="panel stack"><div class="center"><div class="round">{% icon 'BadgeCheck' %}</div><h1>ยืนยันตัวตน</h1><p>ยืนยันทั้งสองช่องทางก่อนเข้าสู่ระบบ</p></div>
-<div class="callout warn">โหมดทดสอบในเครื่อง จำลองลิงก์อีเมลและ OTP บนหน้านี้ ไม่มีการส่งอีเมลหรือ SMS จริง</div>
+{% if not email_live or not sms_live %}<div class="callout warn">โหมดทดสอบในเครื่อง จำลอง{% if not email_live %}ลิงก์อีเมล{% endif %}{% if not email_live and not sms_live %}และ{% endif %}{% if not sms_live %} OTP {% endif %}บนหน้านี้ ไม่ได้ส่งจริง</div>{% endif %}
 <form class="stack" method="post">{% csrf_token %}
 <div><h3>{% icon 'Mail' %} อีเมล</h3><p>{{ account.email }}</p></div>
-{% if account.email_verified %}<div class="callout ok">ยืนยันอีเมลแล้ว</div>{% elif not expired %}<button name="email" value="{{ state.link }}" class="button plain">เปิดลิงก์ยืนยันอีเมลทดสอบ</button>{% endif %}
+{% if account.email_verified %}<div class="callout ok">ยืนยันอีเมลแล้ว</div>{% elif not expired %}{% if email_live %}<p>เปิดลิงก์ในอีเมลภายใน 5 นาที ถ้าไม่พบให้ดูในโฟลเดอร์สแปม</p>{% else %}<button name="email" value="{{ link }}" class="button plain">เปิดลิงก์ยืนยันอีเมลทดสอบ</button>{% endif %}{% endif %}
 <hr><div><h3>{% icon 'Smartphone' %} เบอร์โทรศัพท์</h3><p>{{ account.phone_number }}</p></div>
 {% if account.phone_verified %}<div class="callout ok">ยืนยันเบอร์โทรศัพท์แล้ว</div>{% elif not expired %}
-<p>OTP ทดสอบ <strong class="code">{{ state.otp }}</strong> ใช้ได้ 5 นาที</p>
+<p>{% if sms_live %}กรอกรหัสจาก SMS{% else %}OTP ทดสอบ <strong class="code">{{ otp }}</strong>{% endif %} ใช้ได้ 5 นาที</p>
 <input type="text" pattern="[0-9]{6}" inputmode="numeric" name="otp" maxlength="6" aria-label="รหัส OTP" placeholder="รหัส OTP 6 หลัก">
 <button class="button primary" name="confirm" value="otp">ยืนยันเบอร์โทรศัพท์</button>{% endif %}
 {% if expired %}<div class="callout bad">ลิงก์หรือรหัสหมดอายุแล้ว</div>{% endif %}

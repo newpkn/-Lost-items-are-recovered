@@ -6,6 +6,7 @@ urlpatterns = [
     path("", p.home, name="home"),
     path("register/", a.register, name="register"),
     path("verify/", a.verify, name="verify"),
+    path("verify/<str:token>/", a.verify_email, name="verify_email"),
     path("login/", a.login, name="login"),
     path("logout/", a.logout, name="logout"),
     path("profile/", a.profile, name="profile"),

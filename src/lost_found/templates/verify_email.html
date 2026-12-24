@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}<div class="narrow"><section class="panel stack"><div class="center"><div class="round">{% icon 'Mail' %}</div><h1>ยืนยันอีเมล</h1></div>
+{% if bad %}<div class="callout bad">ลิงก์ไม่ถูกต้องหรือหมดอายุแล้ว</div><p>กลับไปที่หน้ายืนยันตัวตนแล้วกดขอรหัสใหม่ หรือเข้าสู่ระบบเพื่อรับลิงก์ใหม่</p><a class="button primary" href="{% url 'login' %}">เข้าสู่ระบบ</a>
+{% elif done %}<div class="callout ok">ยืนยันอีเมลแล้ว</div><p>กลับไปที่หน้าที่ใช้สมัครเพื่อยืนยันเบอร์โทรศัพท์ หรือเข้าสู่ระบบเพื่อรับรหัส OTP</p><a class="button primary" href="{% url 'login' %}">เข้าสู่ระบบ</a>
+{% else %}<p>ยืนยันว่า <strong>{{ account.email }}</strong> เป็นอีเมลของคุณ ถ้าคุณไม่ได้สมัครสมาชิก ให้ปิดหน้านี้</p>
+<form method="post" class="stack">{% csrf_token %}<button class="button primary">ยืนยันอีเมลนี้</button></form>{% endif %}</section></div>{% endblock %}
