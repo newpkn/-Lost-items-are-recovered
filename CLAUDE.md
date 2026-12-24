@@ -7,7 +7,7 @@
 
 [เอกสาร SA และ Requirement](https://docs.google.com/document/d/1Yz_eGuMObV4O7A1yq8SMUYM-GcaPD4-WHtK8sW9PeIk/edit) มี FR 76 ข้อ, NFR 53 ข้อ, BR 88 ข้อ, 40 Use Case, 35 หน้าจอ และ 110 Test Case
 
-[แบบหน้าจอบน GitHub](https://github.com/newpkn/-Lost-items-are-recovered) มีภาพ UI-01 ถึง UI-35 ทั้ง `Desktop/` และ `Mobile/` ภาพสถานะพิเศษใน `States/` และตารางเทียบหน้าจอกับ Use Case ใน `UI-Design.md` เปิดภาพที่ตรงกันก่อนแก้หน้าเว็บทุกครั้ง
+[แบบหน้าจอบน GitHub](https://github.com/newpkn/-Lost-items-are-recovered) มีภาพ UI-01 ถึง UI-38 ทั้ง `UI-Desktop/` และ `UI-Mobile/` ภาพสถานะพิเศษใน `States/` และตารางเทียบหน้าจอกับ Use Case ใน `UI-Design.md` เปิดภาพที่ตรงกันก่อนแก้หน้าเว็บทุกครั้ง
 
 - อ้างรหัสข้อที่เกี่ยวข้องเสมอ เช่น `BR-5.14`, `TC-092`
 - ถ้าเอกสารกับโค้ดไม่ตรงกัน หรือเอกสารขัดกันเอง ให้ถามก่อน อย่าเลือกเอง
