@@ -260,3 +260,30 @@ class WebTests(TestCase):
             self.visit("profile")
         idle(31)
         self.assertEqual(self.client.get(reverse("profile")).status_code, 302)
+
+    def test_rejection_reason_is_shown_only_to_its_claimant(self):
+        self.people()
+        found = self.make_post(True)
+        claims = {}
+        for account in (self.owner, self.finder):
+            self.as_user(account)
+            self.send(reverse("submit", args=[found.pk]), private_answer="หลักฐานของฉัน")
+            claims[account] = Claim.objects.get(claimant=account)
+        self.as_user(self.admin)
+        self.assertContains(self.visit("inspect", claims[self.owner].pk), "ผู้ยื่นจะเห็นเหตุผลนี้")
+        for account, reason, action in ((self.owner, "<b>สีฝาไม่ตรง</b>", "reject"),
+                                        (self.finder, "เหตุผลของคำขอที่อนุมัติ", "approve")):
+            self.send(reverse("inspect", args=[claims[account].pk]), action=action,
+                      inspection_note="บันทึกตรวจภายใน", decision_note=reason)
+        self.as_user(self.owner)
+        for name in ("my_claims", "notifications"):
+            result = self.visit(name)
+            self.assertContains(result, "&lt;b&gt;สีฝาไม่ตรง&lt;/b&gt;")
+            self.assertNotContains(result, "บันทึกตรวจภายใน")
+            self.assertNotContains(result, "เหตุผลของคำขอที่อนุมัติ")
+        self.as_user(self.finder)
+        for name in ("my_claims", "notifications"):
+            result = self.visit(name)
+            self.assertNotContains(result, "สีฝาไม่ตรง")
+            self.assertNotContains(result, "บันทึกตรวจภายใน")
+            self.assertNotContains(result, "เหตุผลของคำขอที่อนุมัติ")
