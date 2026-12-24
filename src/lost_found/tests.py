@@ -10,7 +10,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from .models import (
-    Account, Claim, ClaimStatus, FoundReport, Handover, Post, PostStatus,
+    Account, ChatMessage, Claim, ClaimStatus, FoundReport, Handover, Post, PostStatus,
     PostType, ReportStatus, Staff,
 )
 
@@ -96,11 +96,11 @@ class RecoveryDataTests(TestCase):
         data = dict(claim=claim, handover_staff=self.officer, return_point=self.point)
         return Handover.objects.create(**(data | overrides))
 
-    def test_six_tables_and_primary_keys(self):
+    def test_seven_tables_and_primary_keys(self):
         expected = {
             "ACCOUNT": ("user_id", 8), "STAFF": ("staff_id", 9), "POST": ("post_id", 20),
             "FOUND_REPORT": ("report_id", 12), "CLAIM": ("claim_id", 14),
-            "HANDOVER": ("handover_id", 6),
+            "HANDOVER": ("handover_id", 6), "CHAT_MESSAGE": ("message_id", 6),
         }
         with connection.cursor() as db:
             db.execute("""
@@ -114,7 +114,7 @@ class RecoveryDataTests(TestCase):
                 SELECT COUNT(*) FROM information_schema.key_column_usage
                 WHERE table_schema=DATABASE() AND referenced_table_name IS NOT NULL
             """)
-            self.assertEqual(db.fetchone()[0], 16)
+            self.assertEqual(db.fetchone()[0], 18)
 
     def test_p1_hash_and_unique_contact_info(self):
         self.owner.set_password("only-a-test")
@@ -295,3 +295,10 @@ class RecoveryDataTests(TestCase):
             self.deliver(claim, lost_post=wrong)
         self.assertEqual(Post.objects.published().count(), 2)
         self.assertFalse(Handover.objects.exists())
+
+    def test_chat_needs_text_and_an_authorized_replier(self):
+        with self.mysql_rejects():
+            ChatMessage.objects.create(user=self.owner, body="  ")
+        with self.assertRaises(ValidationError):
+            ChatMessage.objects.create(user=self.owner, staff=self.poster, body="ตอบ")
+        ChatMessage.objects.create(user=self.owner, staff=self.officer, body="ตอบ")

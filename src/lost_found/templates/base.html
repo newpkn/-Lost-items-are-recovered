@@ -16,7 +16,8 @@
 {% if level <= 2 %}<a href="{% url 'reviews' %}" data-page="reviews">ตรวจประกาศ</a>
 <a href="{% url 'reports' %}" data-page="reports">แจ้งพบ</a>
 <a href="{% url 'queue' %}" data-page="queue">คำขอคืน</a>
-<a href="{% url 'handovers' %}" data-page="handovers">ส่งมอบ</a>{% endif %}
+<a href="{% url 'handovers' %}" data-page="handovers">ส่งมอบ</a>
+<a href="{% url 'chats' %}" data-page="chats"{% if chat_waiting %} class="unread"{% endif %}>แชต{% if chat_waiting %}<span class="visually-hidden"> มีข้อความใหม่</span>{% endif %}</a>{% endif %}
 <a href="{% url 'own' %}" data-page="own">ลงแทน</a>
 {% if level == 1 %}<a href="{% url 'team' %}" data-page="team">เจ้าหน้าที่</a>{% endif %}
 {% else %}
@@ -25,6 +26,7 @@
 <a href="{% url 'own' %}" data-page="own">ประกาศของฉัน</a>
 <a href="{% url 'matches' %}" data-page="matches">คู่แนะนำ</a>
 <a href="{% url 'my_claims' %}" data-page="my_claims">คำขอของฉัน</a>
+<a href="{% url 'chat' %}" data-page="chat">ติดต่อแอดมิน</a>
 {% else %}<a href="{% url 'register' %}" data-page="register">สมัครสมาชิก</a>
 <a class="mobile" href="{% url 'staff_login' %}">สำหรับเจ้าหน้าที่</a>{% endif %}
 {% endif %}
@@ -36,7 +38,7 @@
 {% if person %}<a class="who" href="{% url 'profile' %}" aria-label="บัญชีของฉัน"><span class="avatar">{{ person.first_name|first }}</span><span class="desktop">{{ person.first_name|truncatechars:9 }}</span></a>
 {% else %}<a class="login" href="{% url 'login' %}">เข้าสู่ระบบ</a>{% endif %}
 <a class="button primary desktop" href="{% url 'new' %}">{% icon "Plus" %} {% if staff %}ลงแทน{% else %}ลงประกาศ{% endif %}</a>
-<button type="button" class="mobile menu" aria-controls="navigation" aria-expanded="false" aria-label="เปิดเมนู">{% icon "Menu" %}</button>
+<button type="button" class="mobile menu{% if chat_waiting %} unread{% endif %}" aria-controls="navigation" aria-expanded="false" aria-label="เปิดเมนู">{% icon "Menu" %}</button>
 </div></div></header>
 <main class="wrap" data-section="{{ section }}">
 {% for message in messages %}<div role="status" class="callout {% if message.tags == 'error' %}bad{% else %}ok{% endif %}">{% icon "Info" %} {{ message }}</div>{% endfor %}

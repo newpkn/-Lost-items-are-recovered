@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import accounts as a, posts as p, reports as r, claims as c
+from . import accounts as a, chat as h, posts as p, reports as r, claims as c
 
 urlpatterns = [
     path("", p.home, name="home"),
@@ -31,6 +31,9 @@ urlpatterns = [
     path("reports/<int:pk>/claim/", c.submit, {"direct": True}, name="report_claim"),
     path("claims/", c.my_claims, name="my_claims"),
     path("claims/<int:pk>/ticket/", c.ticket, name="ticket"),
+    path("chat/", h.my_chat, name="chat"),
+    path("staff/chats/", h.inbox, name="chats"),
+    path("staff/chats/<int:pk>/", h.reply, name="chat_reply"),
     path("staff/claims/", c.queue, name="queue"),
     path("staff/claims/<int:pk>/", c.inspect, name="inspect"),
     path("staff/claims/<int:pk>/evidence/", p.picture, {"evidence": True}, name="evidence"),

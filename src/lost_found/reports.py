@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from .access import access, lock_submitter, page
 from .forms import ReceiptForm, ReportForm
-from .models import Claim, ClaimStatus, FoundReport, Post, PostStatus, PostType, ReportStatus
+from .models import ChatMessage, Claim, ClaimStatus, FoundReport, Post, PostStatus, PostType, ReportStatus
 
 
 def recommendations(lost):
@@ -66,7 +66,9 @@ def notifications(request):
         post_status__in=[PostStatus.PUBLISHED, PostStatus.REVISE],
     ).order_by("-reviewed_at")
     return page(request, "notifications", "การแจ้งเตือนของฉัน", "notifications",
-                pairs=pairs, reports=direct, claims=decisions, reviewed=reviewed)
+                pairs=pairs, reports=direct, claims=decisions, reviewed=reviewed,
+                replies=ChatMessage.objects.filter(
+                    user=request.member, staff__isnull=False, read_at__isnull=True).count())
 
 
 @access("signed")

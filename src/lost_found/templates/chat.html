@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block content %}<div class="narrow">
+{% if staff %}<a class="back" href="{% url 'chats' %}">{% icon 'ArrowLeft' %}แชตจากผู้ใช้</a>{% include "heading.html" %}
+{% else %}{% include "heading.html" with caption="สอบถามเรื่องประกาศ การรับคืน หรือการใช้งานเว็บไซต์" %}{% endif %}
+<section class="panel stack">
+<div id="chat-log" class="chatlog" role="log" aria-label="ข้อความ" tabindex="0">
+{% if clipped %}<small>แสดง {{ shown }} ข้อความล่าสุด</small>{% endif %}
+{% for m in rows %}<div class="bubble{% if staff and m.staff_id or member and not m.staff_id %} mine{% endif %}"><p class="multiline">{{ m.body }}</p><small>{% if m.staff_id %}แอดมิน{% if staff %} {{ m.staff.first_name }}{% endif %}{% elif staff %}{{ other.first_name }}{% else %}คุณ{% endif %} · {{ m.sent_at|thai }}</small></div>
+{% empty %}<p class="center">ยังไม่มีข้อความ พิมพ์คำถามของคุณด้านล่างได้เลย</p>{% endfor %}</div>
+<form method="post" class="stack">{% csrf_token %}{% include "fields.html" %}
+<small>{% if staff %}อย่าเปิดเผยจุดสังเกตลับ หลักฐาน หรือข้อมูลของผู้ใช้คนอื่นในแชต{% else %}อย่าส่งรหัสผ่านหรือรหัส OTP ในแชต การขอรับคืนต้องยื่นคำขอที่หน้าประกาศ{% endif %}</small>
+<button class="button primary">{% icon "Send" %}ส่งข้อความ</button></form></section></div>{% endblock %}

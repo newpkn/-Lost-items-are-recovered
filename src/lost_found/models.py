@@ -426,6 +426,29 @@ class Claim(models.Model):
         super().save(*args, **kwargs)
 
 
+# Main feature 6. Not in the SA document's six tables; added with the team's approval.
+class ChatMessage(models.Model):
+    message_id = models.AutoField(primary_key=True)
+    # The member who owns the conversation. staff is empty when the member wrote the message.
+    user = models.ForeignKey(Account, models.PROTECT, related_name="chat_messages")
+    staff = models.ForeignKey(
+        Staff, models.PROTECT, null=True, blank=True, related_name="chat_replies"
+    )
+    body = models.TextField()
+    sent_at = models.DateTimeField(default=timezone.now, db_default=Now())
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "CHAT_MESSAGE"
+        indexes = [models.Index(fields=["read_at", "staff"], name="chat_unread")]
+        constraints = [models.CheckConstraint(condition=present("body"), name="chat_body")]
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.staff_id is not None:
+            require_staff(self.staff_id)
+        super().save(*args, **kwargs)
+
+
 # P6. claim_id is unique, but handover_id is the independent primary key.
 class Handover(models.Model):
     handover_id = models.AutoField(primary_key=True)

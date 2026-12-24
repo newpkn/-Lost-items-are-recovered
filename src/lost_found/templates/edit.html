@@ -8,9 +8,9 @@
 <h3>{% icon 'Eye' %} ข้อมูลที่แสดงในประกาศ</h3>
 {{ form.non_field_errors }}
 {% include "field.html" with field=form.item_name %}
-<div class="duo">{% include "field.html" with field=form.category_text %}{% include "field.html" with field=form.color_text %}</div>
+<div class="duo">{% include "choice.html" with field=form.category_text other=form.category_other %}{% include "choice.html" with field=form.color_text other=form.color_other %}</div>
 <div class="duo">{% include "field.html" with field=form.event_date %}{% include "field.html" with field=form.event_time %}</div>
-{% include "field.html" with field=form.place_text %}
+{% include "choice.html" with field=form.place_text other=form.place_other %}
 {% include "field.html" with field=form.public_detail %}
 {% if post.image_path %}<img class="preview" src="{% url 'picture' post.pk %}" alt="ภาพเดิม">{% endif %}
 {% include "field.html" with field=form.picture %}

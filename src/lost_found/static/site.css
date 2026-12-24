@@ -164,6 +164,14 @@ main>.callout{margin-bottom:18px}
 .code,.ticket{color:var(--primary);letter-spacing:2px}
 .ticket{font-size:46px}
 .muted{margin-top:13px}
+.field[hidden]{display:none}
+.chatlog{display:flex;flex-direction:column;gap:12px;max-height:50vh;overflow-y:auto}
+.bubble{align-self:flex-start;max-width:85%;background:var(--tint);border-radius:14px;padding:10px 14px;overflow-wrap:anywhere}
+.bubble.mine{align-self:flex-end;background:#e2f5ec}
+.bubble p{margin:0;color:var(--ink)}
+.navlinks a.unread:after{content:"";display:inline-block;width:9px;height:9px;margin-left:5px;background:#f96350;border-radius:50%}
+.menu.unread{position:relative}
+.menu.unread:after{content:"";position:absolute;top:0;right:0;width:9px;height:9px;background:#f96350;border-radius:50%}
 @media(max-width:1160px){
  .wrap{width:calc(100% - 52px)}
  .brand{font-size:19px}.bar,.tools{gap:10px}

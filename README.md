@@ -118,7 +118,7 @@ docker run --rm --mount "type=bind,source=$PWD,target=/project" -w /project pyth
 SELECT DATABASE(), VERSION(), CURRENT_USER();
 ```
 
-ชื่อฐานข้อมูลควรเป็น `lost_and_found` และบัญชีที่ใช้งานคือ `lost_app` หลังรัน migration จะเห็น 6 ตารางของระบบกับ `django_migrations`
+ชื่อฐานข้อมูลควรเป็น `lost_and_found` และบัญชีที่ใช้งานคือ `lost_app` หลังรัน migration จะเห็น 7 ตารางของระบบกับ `django_migrations`
 
 ### เลือกการเชื่อมต่อบนเครื่องที่ตั้งค่าไว้
 
@@ -136,7 +136,7 @@ SELECT DATABASE(), VERSION(), CURRENT_USER();
 
 ## 21.3 ฐานข้อมูล P1–P6 หลัง Normalization
 
-โครงสร้างยึดตาม [ตารางหลัง Normalization ในเอกสารโครงงาน](https://docs.google.com/document/d/1Yz_eGuMObV4O7A1yq8SMUYM-GcaPD4-WHtK8sW9PeIk/edit?tab=t.m6g8cvfsxkgi) รวม 6 ตาราง 69 คอลัมน์ คีย์หลัก 6 จุด และคีย์นอก 16 จุด ตาราง `django_migrations` เก็บประวัติการปรับโครงสร้างของ Django แยกจาก 6 ตารางนี้
+โครงสร้างยึดตาม [ตารางหลัง Normalization ในเอกสารโครงงาน](https://docs.google.com/document/d/1Yz_eGuMObV4O7A1yq8SMUYM-GcaPD4-WHtK8sW9PeIk/edit?tab=t.m6g8cvfsxkgi) 6 ตาราง และเพิ่ม `CHAT_MESSAGE` สำหรับแชตกับแอดมิน รวม 7 ตาราง 75 คอลัมน์ คีย์หลัก 7 จุด และคีย์นอก 18 จุด ตาราง `django_migrations` เก็บประวัติการปรับโครงสร้างของ Django แยกจาก 7 ตารางนี้
 
 | กระบวนการ | ตาราง | คีย์หลัก | คอลัมน์ | ข้อมูลที่จัดเก็บ |
 |---|---|---|---:|---|
@@ -146,6 +146,7 @@ SELECT DATABASE(), VERSION(), CURRENT_USER();
 | P4 | `FOUND_REPORT` | `report_id` | 12 | การแจ้งพบผ่านประกาศของหายและการรับฝาก |
 | P5 | `CLAIM` | `claim_id` | 14 | ผู้ขอรับคืน ที่มาของคำขอ หลักฐาน ผลตรวจ และผลตัดสิน |
 | P6 | `HANDOVER` | `handover_id` | 6 | คำขอที่ส่งมอบ เวลา จุดรับคืน เจ้าหน้าที่ และประกาศของหายที่จับคู่เพิ่มเติมถ้ามี |
+| แชต | `CHAT_MESSAGE` | `message_id` | 6 | ผู้ใช้เจ้าของแชต เจ้าหน้าที่ที่ตอบ ข้อความ เวลาส่ง และเวลาที่อ่าน |
 
 - รหัสใช้ `INT AUTO_INCREMENT` ตามพจนานุกรมข้อมูล ตัวอย่าง `U001` หรือ `H001` ในรายงานเป็นรูปแบบสำหรับแสดงผล เลขในฐานข้อมูลเป็นจำนวนเต็ม
 - บัญชีทั่วไปและบัญชีเจ้าหน้าที่แยกกันตาม BR-1.8 อีเมลและเบอร์โทรศัพท์ต้องไม่ซ้ำภายในแต่ละตาราง เมื่อสร้างบัญชีผ่าน Django ให้เรียก `set_password()` ก่อนบันทึก เก็บเฉพาะค่าแฮช ขั้นนี้ยังไม่สร้างบัญชีเจ้าหน้าที่หรือข้อมูลตัวอย่าง
@@ -164,7 +165,7 @@ docker compose exec web python manage.py showmigrations lost_found
 docker compose exec web python manage.py check --database default
 ```
 
-เมื่อเห็น `[X] 0001_initial` ให้กดปุ่มรีเฟรชที่ **Schemas** ใน Workbench แล้วขยาย **lost_and_found → Tables** สามารถเปิด `check-connection.sql` เพื่อตรวจจำนวนคอลัมน์และคีย์นอกโดยไม่แก้ข้อมูล
+เมื่อเห็น `[X] 0001_initial` และ `[X] 0002_chat_message` ให้กดปุ่มรีเฟรชที่ **Schemas** ใน Workbench แล้วขยาย **lost_and_found → Tables** สามารถเปิด `check-connection.sql` เพื่อตรวจจำนวนคอลัมน์และคีย์นอกโดยไม่แก้ข้อมูล
 
 ### ทดสอบกับ MySQL แยกจากฐานโปรเจกต์
 

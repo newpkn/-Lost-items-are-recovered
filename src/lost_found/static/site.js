@@ -74,3 +74,35 @@ for (const file of document.querySelectorAll(".upload")) {
     file.after(preview);
   });
 }
+for (const box of document.querySelectorAll(".choice")) {
+  const list = box.querySelector("select"), other = box.querySelector("input");
+  const update = () => {
+    other.required = list.value === "__other__";
+    other.closest(".field").hidden = !other.required;
+  };
+  list.addEventListener("change", () => { update(); if (other.required) other.focus(); });
+  window.addEventListener("pageshow", update);
+  update();
+}
+const chat = document.querySelector("#chat-log");
+if (chat) {
+  chat.scrollTop = chat.scrollHeight;
+  let active = Date.now();
+  for (const name of ["pointerdown", "pointermove", "keydown", "scroll", "focus"]) {
+    window.addEventListener(name, () => { active = Date.now(); }, { passive: true, capture: true });
+  }
+  setInterval(async () => {
+    // Each request renews the session, so stop when the person is away (NFR-1.9).
+    if (document.hidden || Date.now() - active > 60000) return;
+    try {
+      const reply = await fetch(location.pathname);
+      if (!reply.ok) return;
+      const fresh = new DOMParser().parseFromString(await reply.text(), "text/html").querySelector("#chat-log");
+      if (!fresh) { location.reload(); return; }
+      if (fresh.innerHTML === chat.innerHTML) return;
+      const atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
+      chat.innerHTML = fresh.innerHTML;
+      if (atEnd) chat.scrollTop = chat.scrollHeight;
+    } catch { /* Offline; try again at the next turn. */ }
+  }, 5000);
+}

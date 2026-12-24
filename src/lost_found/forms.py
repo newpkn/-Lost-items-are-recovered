@@ -10,12 +10,23 @@ from django.core.files.storage import default_storage
 from django.utils import timezone
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from .choices import CATEGORIES, COLORS, OTHER, PLACES, canonical
 from .models import Account, Staff, Post, PostType, FoundReport
 from .templatetags.ui import thai
 
 
 def required_text(label, length=120):
     return forms.CharField(label=label, max_length=length)
+
+
+def listed(label, options, help_text=""):
+    return forms.ChoiceField(label=label, help_text=help_text, choices=[
+        ("", "เลือก"), *((name, name) for name in options), (OTHER, "อื่นๆ (พิมพ์เอง)")
+    ])
+
+
+def typed(label, length):
+    return forms.CharField(label=label, max_length=length, required=False)
 
 
 def note(label, required=False):
@@ -119,6 +130,12 @@ class PermissionsForm(forms.ModelForm):
 
 
 class PostForm(forms.ModelForm):
+    category_text = listed("หมวดหมู่", CATEGORIES)
+    category_other = typed("ระบุหมวดหมู่", 80)
+    color_text = listed("สี", COLORS)
+    color_other = typed("ระบุสี", 60)
+    place_text = listed("สถานที่ที่คาดว่าทำหาย", PLACES, "ระบุจุดที่ละเอียดกว่านี้ในรายละเอียดสาธารณะ")
+    place_other = typed("ระบุสถานที่", 200)
     picture = photo("รูปภาพสิ่งของ")
     public_detail = note("รายละเอียดสาธารณะ", True)
     private_detail = note("จุดสังเกตที่ไม่เปิดเผย")
@@ -127,15 +144,22 @@ class PostForm(forms.ModelForm):
         model = Post
         fields = ["item_name", "category_text", "color_text", "event_date", "event_time",
                   "place_text", "public_detail", "picture", "private_detail"]
-        labels = dict(item_name="ชื่อสิ่งของ", category_text="หมวดหมู่", color_text="สี",
-                      event_date="วันที่หาย", event_time="เวลาโดยประมาณ", place_text="สถานที่ที่คาดว่าทำหาย")
+        labels = dict(item_name="ชื่อสิ่งของ", event_date="วันที่หาย", event_time="เวลาโดยประมาณ")
         widgets = {
             "event_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
             "event_time": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
         }
 
+    # Model field, the box for typing another value, the list, and a prefix to drop.
+    LISTS = [("category_text", "category_other", CATEGORIES, ""), ("color_text", "color_other", COLORS, "สี"),
+             ("place_text", "place_other", PLACES, "")]
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        for name, other, options, _ in self.LISTS:
+            value = self.initial.get(name)
+            if value and value not in options:
+                self.initial[name], self.initial[other] = OTHER, value
         # BR-2.5: lost items need at least an approximate time; old rows may lack one.
         self.fields["event_time"].required = True
         if self.instance.post_type == PostType.FOUND:
@@ -156,6 +180,12 @@ class PostForm(forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        for name, other, options, prefix in self.LISTS:
+            if data.get(name) != OTHER or other in self.errors:
+                continue
+            data[name] = canonical(data[other], options, prefix)
+            if not data[name]:
+                self.add_error(other, "กรุณาระบุ หรือเลือกจากรายการ")
         date, time = data.get("event_date"), data.get("event_time")
         if date is None or time is None:
             return data
@@ -233,6 +263,10 @@ class ClaimForm(forms.Form):
         if not data.get("private_answer") and not data.get("evidence"):
             raise ValidationError("กรอกรายละเอียดหรือแนบรูปภาพอย่างน้อยหนึ่งอย่าง")
         return data
+
+
+class ChatForm(forms.Form):
+    body = forms.CharField(label="ข้อความ", max_length=1000, widget=forms.Textarea(attrs={"rows": 3}))
 
 
 class DeliveryForm(forms.Form):

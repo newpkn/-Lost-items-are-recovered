@@ -10,7 +10,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.cache import patch_cache_control
 from django.views.decorators.http import require_http_methods
-from .models import Account, Staff, Claim, FoundReport, Post, PostStatus, PostType, ReportStatus
+from .models import Account, ChatMessage, Staff, Claim, FoundReport, Post, PostStatus, PostType, ReportStatus
 
 
 def identity(request):
@@ -61,13 +61,22 @@ def has_updates(request, member):
         decisions = decisions.filter(decided_at__gt=cutoff)
         results = results.filter(reviewed_at__gt=cutoff)
         lost = lost.filter(Q(reviewed_at__gt=cutoff) | Exists(found.filter(reviewed_at__gt=cutoff)))
-    return reports.exists() or decisions.exists() or results.exists() or lost.filter(Exists(found)).exists()
+    # Unread chat replies stay on the bell until the conversation is opened.
+    replies = ChatMessage.objects.filter(user=member, staff__isnull=False, read_at__isnull=True)
+    return replies.exists() or reports.exists() or decisions.exists() or results.exists() or lost.filter(Exists(found)).exists()
+
+
+def chat_waiting(staff):
+    return bool(staff) and staff.permission_level <= 2 and ChatMessage.objects.filter(
+        staff__isnull=True, read_at__isnull=True
+    ).exists()
 
 
 def navigation(request):
     member, staff = identity(request)
     return {"member": member, "staff": staff, "person": member or staff,
             "has_updates": lambda: has_updates(request, member),
+            "chat_waiting": lambda: chat_waiting(staff),
             "level": staff.permission_level if staff else 0}
 
 

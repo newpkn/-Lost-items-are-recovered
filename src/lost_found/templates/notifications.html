@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% block content %}{% include "heading.html" %}<div class="stack">
+{% if replies %}<div class="panel"><a class="line" href="{% url 'chat' %}"><strong>แอดมินตอบแชตของคุณ {{ replies }} ข้อความ</strong>{% icon 'ChevronRight' %}</a></div>{% endif %}
 <div class="panel"><h2>มีผู้แจ้งพบของ</h2>
 {% for r in reports %}<div class="line"><div><strong>{{ r.lost_post.item_name }} · {{ r|ref }}</strong><small>เจ้าหน้าที่รับฝากที่ {{ r.return_point }} · {{ r.received_at|thai }}</small></div>
 <a class="button primary" href="{% url 'report_claim' r.pk %}">ขอรับคืน</a></div>

@@ -16,7 +16,8 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Account, Staff, Post, PostStatus, PostType, Claim, FoundReport, Handover, ReportStatus
+from .choices import OTHER
+from .models import Account, ChatMessage, Staff, Post, PostStatus, PostType, Claim, FoundReport, Handover, ReportStatus
 
 
 def photo():
@@ -112,7 +113,7 @@ class WebTests(TestCase):
         self.visit("profile")
 
     def post_data(self, found=False):
-        data = dict(item_name="ขวดน้ำ", category_text="ภาชนะ", color_text="เขียว", place_text="ห้องสมุด",
+        data = dict(item_name="ขวดน้ำ", category_text="ภาชนะใส่น้ำ", color_text="เขียว", place_text="ห้องสมุด",
                     event_date=(timezone.localdate() - timedelta(days=1)).isoformat(), event_time="08:00",
                     public_detail="ฝาเกลียว", private_detail="ลักษณะที่ไม่เผยแพร่")
         if found:
@@ -257,6 +258,76 @@ class WebTests(TestCase):
         with mock.patch("time.time", return_value=time() + 290):
             self.send("/verify/", otp=state["otp"])
         self.assertTrue(Account.objects.get().phone_verified)
+
+    def test_lists_keep_both_sides_matching_and_allow_typing(self):
+        self.people()
+        self.as_user(self.owner)
+        self.assertContains(self.visit("new"), "โรงอาหาร")
+        bad = self.client.post("/posts/new/", self.post_data() | {"category_text": "คำที่ไม่มีในรายการ"})
+        self.assertIn("category_text", bad.context["form"].errors)
+        for blank in ("", "   "):
+            empty = self.client.post("/posts/new/", self.post_data() | {"color_text": OTHER, "color_other": blank})
+            self.assertIn("color_other", empty.context["form"].errors)
+        self.assertFalse(Post.objects.exists())
+        self.send("/posts/new/", **(self.post_data() | {
+            "color_text": OTHER, "color_other": " สีน้ำเงิน ", "place_text": OTHER, "place_other": "ตึก  9",
+        }))
+        post = Post.objects.get()
+        # A typed listed value takes the listed spelling; anything else is kept, tidied.
+        self.assertEqual((post.color_text, post.place_text), ("น้ำเงิน", "ตึก 9"))
+        form = self.visit("edit", post.pk).context["form"]
+        self.assertEqual((form["place_text"].value(), form["place_other"].value()), (OTHER, "ตึก 9"))
+        self.assertEqual(form["color_text"].value(), "น้ำเงิน")
+        self.send("/posts/new/", **(self.post_data() | {
+            "color_text": "น้ำเงิน", "place_text": OTHER, "place_other": "ตึก 9"}))
+        self.assertEqual(Post.objects.count(), 1)  # the same post again
+
+    def test_chat_between_member_and_shared_inbox(self):
+        self.people()
+        self.assertEqual(self.client.get("/chat/").status_code, 302)
+        self.as_user(self.officer)
+        self.assertEqual(self.client.get(reverse("chat_reply", args=[self.owner.pk])).status_code, 404)
+        self.assertEqual(self.client.get("/chat/").status_code, 403)
+        self.as_user(self.owner)
+        self.visit("chat")
+        for body in ("", "   ", "ก" * 1001):
+            self.assertEqual(self.client.post("/chat/", {"body": body}).status_code, 200)
+        self.assertFalse(ChatMessage.objects.exists())
+        self.send("/chat/", body="<b>ขอถาม</b>", user=self.finder.pk, staff=self.admin.pk)
+        self.send("/chat/", body="<b>ขอถาม</b>")  # repeated click
+        message = ChatMessage.objects.get()
+        self.assertEqual((message.user, message.staff, message.read_at), (self.owner, None, None))
+
+        url = reverse("chat_reply", args=[self.owner.pk])
+        for outsider in (self.finder, self.poster):
+            self.as_user(outsider)
+            self.assertEqual(self.client.get("/staff/chats/").status_code, 403)
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.assertEqual(self.client.post(url, {"body": "x"}).status_code, 403)
+        self.as_user(self.finder)
+        self.assertNotContains(self.visit("chat"), "ขอถาม")
+
+        self.as_user(self.officer)
+        self.assertContains(self.visit("chats"), "ยังไม่อ่าน 1")
+        self.assertContains(self.visit("reviews"), 'data-page="chats" class="unread"')
+        self.assertContains(self.visit("chat_reply", self.owner.pk), "&lt;b&gt;ขอถาม&lt;/b&gt;")
+        self.assertNotContains(self.visit("chats"), "ยังไม่อ่าน")
+        self.send(url, body="สอบถามได้เลย")
+        self.assertEqual(ChatMessage.objects.latest("pk").staff, self.officer)
+
+        self.as_user(self.finder)
+        self.assertNotContains(self.visit("home"), "bell unread")
+        self.as_user(self.owner)
+        self.assertContains(self.visit("notifications"), "แอดมินตอบแชตของคุณ 1 ข้อความ")
+        self.assertContains(self.visit("home"), "bell unread")  # until the chat is opened
+        reply = self.visit("chat")
+        self.assertContains(reply, "สอบถามได้เลย")
+        self.assertNotContains(reply, self.officer.first_name)
+        self.assertNotContains(self.visit("home"), "bell unread")
+        self.send("/chat/", body="ครับ")
+        ChatMessage.objects.filter(body="ครับ").update(sent_at=timezone.now() - timedelta(minutes=1))
+        self.send("/chat/", body="ครับ")  # the same words later are a new message
+        self.assertEqual(ChatMessage.objects.filter(body="ครับ").count(), 2)
 
     def test_otp_succeeds_only_once(self):
         self.send("/register/", **self.details)
@@ -645,7 +716,7 @@ class ConcurrentSubmitTests(TransactionTestCase):
     def published(self, kind):
         post = Post.objects.create(
             post_type=kind, author_user=self.finder if kind == PostType.FOUND else self.owner,
-            item_name="ขวดน้ำ", category_text="ภาชนะ", color_text="เขียว", place_text="ห้องสมุด",
+            item_name="ขวดน้ำ", category_text="ภาชนะใส่น้ำ", color_text="เขียว", place_text="ห้องสมุด",
             event_date=timezone.localdate(), event_time="00:00", public_detail="ฝาเกลียว",
             image_path="posts/test.jpg",
         )
