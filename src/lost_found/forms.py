@@ -11,6 +11,7 @@ from django.utils import timezone
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .models import Account, Staff, Post, PostType, FoundReport
+from .templatetags.ui import thai
 
 
 def required_text(label, length=120):
@@ -153,6 +154,19 @@ class PostForm(forms.ModelForm):
     def clean_picture(self):
         return clean_photo(self.cleaned_data.get("picture"))
 
+    def clean(self):
+        data = super().clean()
+        date, time = data.get("event_date"), data.get("event_time")
+        if date is None or time is None:
+            return data
+        stamp = timezone.make_aware(datetime.combine(date, time))
+        received_at = self.instance.received_at
+        if stamp > timezone.now():
+            self.add_error("event_time", "เวลาต้องไม่อยู่ในอนาคต")
+        elif received_at and stamp > received_at:
+            self.add_error("event_time", f"เวลาที่พบต้องไม่หลังเวลารับฝาก ({thai(received_at)})")
+        return data
+
 
 class ReportForm(forms.Form):
     found_detail = note("รายละเอียดสิ่งของที่พบ", True)
@@ -201,8 +215,7 @@ class ReceiptForm(forms.Form):
             if stamp.replace(second=0, microsecond=0) == self.found_at.replace(second=0, microsecond=0):
                 data["received_at"] = self.found_at
             else:
-                found = timezone.localtime(self.found_at).strftime("%d/%m/%Y %H:%M")
-                self.add_error("received_time", f"เวลารับฝากต้องไม่ก่อนเวลาที่พบ ({found})")
+                self.add_error("received_time", f"เวลารับฝากต้องไม่ก่อนเวลาที่พบ ({thai(self.found_at)})")
         else:
             data["received_at"] = stamp
         return data

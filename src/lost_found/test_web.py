@@ -258,6 +258,61 @@ class WebTests(TestCase):
             self.send("/verify/", otp=state["otp"])
         self.assertTrue(Account.objects.get().phone_verified)
 
+    def test_otp_succeeds_only_once(self):
+        self.send("/register/", **self.details)
+        state = self.client.session["verification"]
+        self.send("/verify/", otp=state["otp"])
+        with mock.patch.object(Account, "save") as save:
+            result = self.client.post("/verify/", {"otp": state["otp"]}, follow=True)
+        save.assert_not_called()
+        self.assertContains(result, "รหัส OTP ใช้ซ้ำไม่ได้")
+        self.send("/verify/", email=state["link"])  # the other channel still completes
+        account = Account.objects.get()
+        self.assertTrue(account.email_verified and account.phone_verified)
+
+    def test_event_time_cannot_be_in_the_future(self):
+        self.people()
+        noon = timezone.localtime().replace(hour=12, minute=0, second=0, microsecond=0)
+        today = noon.date().isoformat()
+        for found, url in ((False, "/posts/new/"), (True, "/posts/new/?type=found")):
+            self.as_user(self.finder)
+            with mock.patch("django.utils.timezone.now", return_value=noon):
+                data = self.post_data(found) | {"event_date": today, "event_time": "12:01"}
+                result = self.client.post(url, data)
+                self.assertContains(result, "เวลาต้องไม่อยู่ในอนาคต")
+                self.assertFalse(Post.objects.filter(post_type=PostType.FOUND if found else PostType.LOST).exists())
+                self.send(url, **(self.post_data(found) | {"event_date": today, "event_time": "12:00"}))
+        self.assertEqual(Post.objects.count(), 2)
+
+    def test_find_time_cannot_be_moved_after_the_receipt(self):
+        self.people()
+        self.as_user(self.finder)
+        self.send("/posts/new/?type=found", **self.post_data(True))
+        post = Post.objects.get()
+        found_at = timezone.make_aware(datetime.combine(post.event_date, post.event_time))
+        review = reverse("review", args=[post.pk])
+        self.as_user(self.officer)
+        self.send(review, action="receive", **self.receipt_data(found_at + timedelta(hours=1)))
+        self.send(review, action="revise", review_note="แก้เวลา")
+        self.as_user(self.finder)
+        edit = reverse("edit", args=[post.pk])
+        result = self.client.post(edit, self.post_data() | {"event_time": "09:01"})
+        self.assertContains(result, "เวลาที่พบต้องไม่หลังเวลารับฝาก")
+        self.send(edit, **(self.post_data() | {"event_time": "09:00"}))
+
+    def test_receipt_error_uses_the_buddhist_year(self):
+        self.people()
+        self.as_user(self.finder)
+        self.send("/posts/new/?type=found", **self.post_data(True))
+        post = Post.objects.get()
+        found_at = timezone.make_aware(datetime.combine(post.event_date, post.event_time))
+        self.as_user(self.officer)
+        result = self.client.post(reverse("review", args=[post.pk]),
+                                  self.receipt_data(found_at - timedelta(minutes=1)) | {"action": "receive"})
+        error = result.context["receipt_form"].errors["received_time"][0]
+        self.assertIn(f"{post.event_date.year + 543} · 08.00 น.", error)
+        self.assertNotIn(str(post.event_date.year), error)
+
     @override_settings(SESSION_ENGINE="django.contrib.sessions.backends.file")
     def test_session_ends_after_thirty_idle_minutes(self):
         self.people()

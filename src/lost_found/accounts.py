@@ -59,7 +59,10 @@ def verify(request):
     state = request.session.get("verification")
     if not state or not settings.LOCAL_VERIFICATION:
         return redirect("login")
-    user = get_object_or_404(Account, pk=state["uid"])
+    accounts = Account.objects.all()
+    if request.method == "POST":
+        accounts = accounts.select_for_update()
+    user = get_object_or_404(accounts, pk=state["uid"])
     expired = state["expires"] <= time.time() or state["tries"] >= 5
     if request.method == "POST":
         if "resend" in request.POST:
@@ -71,6 +74,9 @@ def verify(request):
             if secrets.compare_digest(state["link"].encode(), request.POST["email"].encode()):
                 user.email_verified = True
                 user.save(update_fields=["email_verified"])
+        elif user.phone_verified:
+            # NFR-1.8: an OTP succeeds only once.
+            messages.info(request, "ยืนยันเบอร์โทรศัพท์แล้ว รหัส OTP ใช้ซ้ำไม่ได้")
         elif secrets.compare_digest(state["otp"].encode(), request.POST.get("otp", "").encode()):
             user.phone_verified = True
             user.save(update_fields=["phone_verified"])
