@@ -33,7 +33,8 @@ def photo():
     return SimpleUploadedFile("test.png", output.getvalue(), "image/png")
 
 
-@override_settings(LOCAL_VERIFICATION=True, SESSION_ENGINE="django.contrib.sessions.backends.cache")
+@override_settings(LOCAL_VERIFICATION=True, EMAIL_LIVE=False, SMS_LIVE=False,
+                   SESSION_ENGINE="django.contrib.sessions.backends.cache")
 class WebTests(TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -347,6 +348,7 @@ class WebTests(TestCase):
             cache.delete(f"send-wait:{Account.objects.get().pk}")
             self.send("/verify/", resend="")
         self.assertEqual((len(mail.outbox), sms.call_count), (1, 5))
+        self.assertContains(self.visit("verify"), "ขอรหัสครบจำนวนแล้ว")
 
     def test_failed_sending_is_reported_without_losing_the_account(self):
         sms = self.live()
