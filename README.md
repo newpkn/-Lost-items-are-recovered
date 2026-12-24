@@ -185,4 +185,4 @@ try {
 if ($testResult -ne 0) { throw "Database tests failed" }
 ```
 
-ไฟล์หลักอยู่ใน `src/lost_found/` ได้แก่ `models.py`, `migrations/0001_initial.py` และ `tests.py` คำสั่ง `migrate` นำโครงสร้างที่กำหนดไว้แล้วไปใช้ ไม่ต้องสร้างตารางซ้ำด้วยมือใน Workbench
+ไฟล์หลักอยู่ใน `src/lost_found/` ได้แก่ `models.py`, `migrations/0001_initial.py`, `migrations/0002_chat_message.py` และ `tests.py` คำสั่ง `migrate` นำโครงสร้างที่กำหนดไว้แล้วไปใช้ ไม่ต้องสร้างตารางซ้ำด้วยมือใน Workbench

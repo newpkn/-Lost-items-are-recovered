@@ -35,7 +35,7 @@ def lock_submitter(request):
 
 
 def has_updates(request, member):
-    # The six-table RDM stores the events themselves. Keep only per-session
+    # The database tables already store the events themselves. Keep only per-session
     # "last seen" markers, and use EXISTS instead of loading private content.
     if not member:
         return False

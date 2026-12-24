@@ -183,8 +183,11 @@ class PostForm(forms.ModelForm):
         for name, other, options, prefix in self.LISTS:
             if data.get(name) != OTHER or other in self.errors:
                 continue
-            data[name] = canonical(data[other], options, prefix)
-            if not data[name]:
+            value = canonical(data[other], options, prefix)
+            if value:
+                data[name] = value
+            else:
+                # Leave OTHER in place: an empty value would add a second error on the list.
                 self.add_error(other, "กรุณาระบุ หรือเลือกจากรายการ")
         date, time = data.get("event_date"), data.get("event_time")
         if date is None or time is None:

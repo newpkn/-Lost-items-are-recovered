@@ -282,6 +282,38 @@ class WebTests(TestCase):
             "color_text": "น้ำเงิน", "place_text": OTHER, "place_other": "ตึก 9"}))
         self.assertEqual(Post.objects.count(), 1)  # the same post again
 
+    def assert_only_other_error(self, url, name, other, value):
+        result = self.client.post(url, self.post_data() | {name: OTHER, other: value})
+        self.assertEqual(result.status_code, 200)
+        form = result.context["form"]
+        self.assertEqual(list(form.errors), [other])
+        self.assertEqual(len(form.errors[other]), 1)
+        self.assertEqual(form[name].value(), OTHER)
+        self.assertContains(result, f'value="{OTHER}" selected')
+        return form.errors[other][0]
+
+    def test_typing_another_value_reports_one_error_on_its_box(self):
+        self.people()
+        self.as_user(self.owner)
+        boxes = [("category_text", "category_other", 80), ("color_text", "color_other", 60),
+                 ("place_text", "place_other", 200)]
+        for name, other, limit in boxes:
+            for blank in ("", "   "):
+                with self.subTest(box=other, value=blank):
+                    error = self.assert_only_other_error("/posts/new/", name, other, blank)
+                    self.assertEqual(error, "กรุณาระบุ หรือเลือกจากรายการ")
+            with self.subTest(box=other, value="too long"):
+                self.assert_only_other_error("/posts/new/", name, other, "ก" * (limit + 1))
+        self.assertFalse(Post.objects.exists())
+        # A rejected edit leaves the stored row alone.
+        self.send("/posts/new/", **self.post_data())
+        post = Post.objects.get()
+        stored = Post.objects.values().get()
+        for name, other, limit in boxes:
+            for value in ("", "ก" * (limit + 1)):
+                self.assert_only_other_error(reverse("edit", args=[post.pk]), name, other, value)
+        self.assertEqual(Post.objects.values().get(), stored)
+
     def test_chat_between_member_and_shared_inbox(self):
         self.people()
         self.assertEqual(self.client.get("/chat/").status_code, 302)
@@ -328,6 +360,48 @@ class WebTests(TestCase):
         ChatMessage.objects.filter(body="ครับ").update(sent_at=timezone.now() - timedelta(minutes=1))
         self.send("/chat/", body="ครับ")  # the same words later are a new message
         self.assertEqual(ChatMessage.objects.filter(body="ครับ").count(), 2)
+
+    def test_chat_rejects_unverified_members_and_suspended_staff(self):
+        self.people()
+        ChatMessage.objects.create(user=self.owner, body="ขอถาม")
+        reply = reverse("chat_reply", args=[self.owner.pk])
+
+        def refused(person, login, urls):
+            for url in urls:
+                # The inbox only accepts GET.
+                for method in (self.client.get,) if url == "/staff/chats/" else (self.client.get, self.client.post):
+                    with self.subTest(person=person.email, url=url, method=method.__name__):
+                        self.as_user(person)  # the refusal also drops the session
+                        result = method(url, {"body": "ห้ามบันทึก"} if method == self.client.post else {})
+                        self.assertEqual(result.status_code, 302)
+                        self.assertTrue(result.url.startswith(reverse(login) + "?next="), result.url)
+                        self.assertNotIn("user", self.client.session)
+                        self.assertNotIn("staff", self.client.session)
+
+        for flag in ("email_verified", "phone_verified"):
+            Account.objects.filter(pk=self.owner.pk).update(email_verified=True, phone_verified=True)
+            Account.objects.filter(pk=self.owner.pk).update(**{flag: False})
+            refused(self.owner, "login", ["/chat/"])
+        for staff in (self.admin, self.officer):
+            Staff.objects.filter(pk=staff.pk).update(is_active=False)
+            refused(staff, "staff_login", ["/staff/chats/", reply])
+        message = ChatMessage.objects.get()
+        self.assertEqual((message.body, message.read_at), ("ขอถาม", None))
+
+    def test_long_chat_shows_only_the_latest_messages(self):
+        self.people()
+        for n in range(201):
+            ChatMessage.objects.create(user=self.owner, body=f"ลำดับ-{n:03}")
+        for person, url in ((self.owner, "/chat/"), (self.officer, reverse("chat_reply", args=[self.owner.pk]))):
+            with self.subTest(person=person.email):
+                self.as_user(person)
+                result = self.client.get(url)
+                self.assertContains(result, "แสดง 200 ข้อความล่าสุด")
+                self.assertEqual([row.body for row in result.context["rows"]],
+                                 [f"ลำดับ-{n:03}" for n in range(1, 201)])
+                self.assertContains(result, "ลำดับ-001")
+                self.assertContains(result, "ลำดับ-200")
+                self.assertNotContains(result, "ลำดับ-000")
 
     def test_otp_succeeds_only_once(self):
         self.send("/register/", **self.details)
@@ -748,3 +822,11 @@ class ConcurrentSubmitTests(TransactionTestCase):
         url = reverse("submit", args=[self.published(PostType.FOUND).pk])
         self.send_twice(Claim, self.owner, url, lambda: {"private_answer": "จุดสังเกต"})
         self.assertEqual(Claim.objects.count(), 1)
+
+    def test_simultaneous_chat_messages(self):
+        self.people()
+        self.send_twice(ChatMessage, self.owner, "/chat/", lambda: {"body": "ขอถาม"})
+        self.assertEqual(ChatMessage.objects.count(), 1)
+        url = reverse("chat_reply", args=[self.owner.pk])
+        self.send_twice(ChatMessage, self.officer, url, lambda: {"body": "ตอบแล้ว"})
+        self.assertEqual(ChatMessage.objects.count(), 2)
