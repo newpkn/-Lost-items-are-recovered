@@ -33,7 +33,7 @@ def challenge(request, user):
     # In local development only the registering browser can see the simulated inbox.
     request.session["verification"] = {
         "uid": user.pk, "link": secrets.token_urlsafe(24), "otp": f"{secrets.randbelow(1000000):06d}",
-        "expires": time.time() + 600, "tries": 0,
+        "expires": time.time() + 300, "tries": 0,
     }
 
 

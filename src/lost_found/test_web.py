@@ -3,6 +3,8 @@ from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import time
+from unittest import mock
 
 from PIL import Image
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -221,3 +223,20 @@ class WebTests(TestCase):
         self.send(url, private_answer="จุดสังเกตที่ทราบ")
         self.approve_and_return(Claim.objects.get())
         self.assertEqual(FoundReport.objects.get().report_status, ReportStatus.RETURNED)
+
+    def test_otp_expires_after_five_minutes(self):
+        self.send("/register/", **self.details)
+        state = self.client.session["verification"]
+        issued = time()
+        with mock.patch("time.time", return_value=issued + 301):
+            self.send("/verify/", otp=state["otp"])
+            self.send("/verify/", email=state["link"])
+        account = Account.objects.get()
+        self.assertFalse(account.phone_verified)
+        self.assertFalse(account.email_verified)
+        self.assertContains(self.visit("verify"), "ขอรหัสใหม่")
+        self.send("/verify/", resend="")
+        state = self.client.session["verification"]
+        with mock.patch("time.time", return_value=time() + 290):
+            self.send("/verify/", otp=state["otp"])
+        self.assertTrue(Account.objects.get().phone_verified)

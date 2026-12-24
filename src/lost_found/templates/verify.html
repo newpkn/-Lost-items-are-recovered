@@ -5,7 +5,7 @@
 {% if account.email_verified %}<div class="callout ok">ยืนยันอีเมลแล้ว</div>{% elif not expired %}<button name="email" value="{{ state.link }}" class="button plain">เปิดลิงก์ยืนยันอีเมลทดสอบ</button>{% endif %}
 <hr><div><h3>{% icon 'Smartphone' %} เบอร์โทรศัพท์</h3><p>{{ account.phone_number }}</p></div>
 {% if account.phone_verified %}<div class="callout ok">ยืนยันเบอร์โทรศัพท์แล้ว</div>{% elif not expired %}
-<p>OTP ทดสอบ <strong class="code">{{ state.otp }}</strong> ใช้ได้ 10 นาที</p>
+<p>OTP ทดสอบ <strong class="code">{{ state.otp }}</strong> ใช้ได้ 5 นาที</p>
 <input type="text" pattern="[0-9]{6}" inputmode="numeric" name="otp" maxlength="6" aria-label="รหัส OTP" placeholder="รหัส OTP 6 หลัก">
 <button class="button primary" name="confirm" value="otp">ยืนยันเบอร์โทรศัพท์</button>{% endif %}
 {% if expired %}<div class="callout bad">ลิงก์หรือรหัสหมดอายุแล้ว</div>{% endif %}
