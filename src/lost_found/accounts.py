@@ -1,3 +1,4 @@
+import re
 import secrets
 import time
 from pathlib import Path
@@ -13,6 +14,7 @@ from django.http import Http404
 from django.middleware.csrf import rotate_token
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from .access import access, page
@@ -23,7 +25,7 @@ from .models import Account, Staff
 
 def destination(request):
     path = request.GET.get("next", "")
-    return path if path.startswith("/") and url_has_allowed_host_and_scheme(path, set()) else ""
+    return path if path.startswith("/") and len(path) <= 2000 and url_has_allowed_host_and_scheme(path, set()) else ""
 
 
 def next_url(request, name):
@@ -40,6 +42,10 @@ def can_verify():
     return settings.LOCAL_VERIFICATION or (settings.EMAIL_LIVE and settings.SMS_LIVE)
 
 
+def otp_hash(otp):
+    return salted_hmac("verify-otp", otp, algorithm="sha256").hexdigest()
+
+
 def allowed(key, limit, seconds):
     cache.add(key, 0, seconds)
     try:
@@ -49,31 +55,42 @@ def allowed(key, limit, seconds):
 
 
 def challenge(request, user):
-    """Start a new link and OTP, and send what is not verified yet. False if nothing was sent."""
+    """Start a new link and OTP, and send what is not verified yet. False if any sending failed."""
     by_email = settings.EMAIL_LIVE and not user.email_verified
     by_sms = settings.SMS_LIVE and not user.phone_verified
     # Messages cost money and reach other people, so limit them per account and per address.
-    if (by_email or by_sms) and not (
-        allowed(f"send-wait:{user.pk}", 1, 60) and allowed(f"send-user:{user.pk}", 5, 3600)
-        and allowed(f"send-ip:{request.META.get('REMOTE_ADDR')}", 30, 3600)
-    ):
-        messages.error(request, "ขอรหัสบ่อยเกินไป กรุณารออย่างน้อย 1 นาทีแล้วลองอีกครั้ง")
+    problem = ""
+    if by_email or by_sms:
+        if not allowed(f"send-wait:{user.pk}", 1, 60):
+            problem = "กรุณารออย่างน้อย 1 นาทีก่อนขอรหัสใหม่"
+        elif not (allowed(f"send-user:{user.pk}", 5, 3600)
+                  and allowed(f"send-ip:{request.META.get('REMOTE_ADDR')}", 30, 3600)):
+            problem = "ขอรหัสครบจำนวนแล้ว กรุณาลองใหม่ในอีก 1 ชั่วโมง"
+    if problem:
+        messages.error(request, problem)
         if request.session.get("verification", {}).get("uid") != user.pk:
-            request.session["verification"] = {"uid": user.pk, "link": "", "otp": "", "expires": 0}
+            request.session["verification"] = {"uid": user.pk, "expires": 0}
         return False
-    state = request.session["verification"] = {
-        "uid": user.pk, "link": signing.dumps([user.pk, user.email, secrets.token_urlsafe(8)], salt=LINK_SALT),
-        "otp": f"{secrets.randbelow(1000000):06d}", "expires": time.time() + VALID,
+    token = signing.dumps([user.pk, user.email, secrets.token_urlsafe(8)], salt=LINK_SALT)
+    otp = f"{secrets.randbelow(1000000):06d}"
+    # Keep the plain link and OTP only for a channel that is simulated on the page.
+    request.session["verification"] = {
+        "uid": user.pk, "id": secrets.token_urlsafe(16), "expires": time.time() + VALID,
+        "otp_hash": otp_hash(otp), "otp": "" if settings.SMS_LIVE else otp,
+        "link": "" if settings.EMAIL_LIVE else token,
     }
-    if by_email:
-        path = reverse("verify_email", args=[state["link"]])
+    sent = True
+    if by_sms and not send_otp(user.phone_number, otp):
+        messages.error(request, "ส่ง SMS ไม่สำเร็จ กรุณารอ 1 นาทีแล้วขอรหัสใหม่")
+        sent = False
+    if by_email:  # Last, so the account is saved by the time the link can be opened.
+        path = reverse("verify_email", args=[token])
         target = destination(request)
         if not send_link(user.email, request.build_absolute_uri(
                 path + ("?" + urlencode({"next": target}) if target else ""))):
             messages.error(request, "ส่งอีเมลไม่สำเร็จ กรุณารอ 1 นาทีแล้วขอรหัสใหม่")
-    if by_sms and not send_otp(user.phone_number, state["otp"]):
-        messages.error(request, "ส่ง SMS ไม่สำเร็จ กรุณารอ 1 นาทีแล้วขอรหัสใหม่")
-    return True
+            sent = False
+    return sent
 
 
 def finish(request):
@@ -109,8 +126,8 @@ def verify(request):
         accounts = accounts.select_for_update()
     user = get_object_or_404(accounts, pk=state["uid"])
     # Counted outside the session: a session read before the row lock can be out of date.
-    tries = "otp-tries:" + state["link"]
-    expired = state["expires"] <= time.time() or cache.get(tries, 0) >= 5
+    tries = "otp-tries:" + state.get("id", "")
+    expired = "otp_hash" not in state or state["expires"] <= time.time() or cache.get(tries, 0) >= 5
     if request.method == "POST":
         if "resend" in request.POST:
             if challenge(request, user):
@@ -118,13 +135,15 @@ def verify(request):
         elif expired:
             messages.error(request, "รหัสหมดอายุ กรุณาขอรหัสใหม่")
         elif "email" in request.POST:
-            if secrets.compare_digest(state["link"].encode(), request.POST["email"].encode()):
+            # Only the simulated link is posted here; an emailed one opens verify_email.
+            if state["link"] and state["link"] == request.POST["email"]:
                 user.email_verified = True
                 user.save(update_fields=["email_verified"])
         elif user.phone_verified:
             # NFR-1.8: an OTP succeeds only once.
             messages.info(request, "ยืนยันเบอร์โทรศัพท์แล้ว รหัส OTP ใช้ซ้ำไม่ได้")
-        elif secrets.compare_digest(state["otp"].encode(), request.POST.get("otp", "").encode()):
+        elif re.fullmatch("[0-9]{6}", request.POST.get("otp", "")) and constant_time_compare(
+                otp_hash(request.POST["otp"]), state["otp_hash"]):
             user.phone_verified = True
             user.save(update_fields=["phone_verified"])
         else:
@@ -134,11 +153,9 @@ def verify(request):
         return finish(request)
     if request.method == "POST":
         return redirect(next_url(request, "verify"))
-    # A code that was really sent must never also appear on the page.
     return page(request, "verify", "ยืนยันตัวตน", account=user, expired=expired,
                 email_live=settings.EMAIL_LIVE, sms_live=settings.SMS_LIVE,
-                link="" if settings.EMAIL_LIVE else state["link"],
-                otp="" if settings.SMS_LIVE else state["otp"])
+                link=state.get("link", ""), otp=state.get("otp", ""))
 
 
 @access()

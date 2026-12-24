@@ -2,6 +2,7 @@
 import base64
 import json
 import logging
+from http.client import HTTPException
 from smtplib import SMTPException
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -19,7 +20,7 @@ def send_link(address, link):
         send_mail("ยืนยันอีเมล | ของหายได้คืน",
                   f"กดลิงก์นี้เพื่อยืนยันอีเมลของคุณ ลิงก์ใช้ได้ 5 นาที\n\n{link}\n\n"
                   "ถ้าคุณไม่ได้สมัครสมาชิก ไม่ต้องทำอะไร", None, [address])
-    except (SMTPException, OSError) as error:
+    except (SMTPException, OSError, ValueError) as error:
         log.warning("Verification email not sent: %s", type(error).__name__)
         return False
     return True
@@ -38,7 +39,7 @@ def send_otp(phone, otp):
         reason = "number refused"
     except HTTPError as error:
         reason = f"HTTP {error.code} {error_name(error)}"
-    except (OSError, ValueError, AttributeError) as error:
+    except (OSError, HTTPException, ValueError, AttributeError) as error:
         reason = type(error).__name__
     # Never log the number, the code or the key.
     log.warning("OTP SMS not sent: %s", reason)
@@ -49,5 +50,5 @@ def error_name(reply):
     """ThaiBulkSMS names the problem, such as ERROR_USER_TRIAL or ERROR_SENDER."""
     try:
         return str(json.load(reply)["error"]["name"])[:60]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, HTTPException, ValueError, KeyError, TypeError):
         return ""

@@ -82,5 +82,6 @@ SMS_API_KEY = os.environ.get("SMS_API_KEY", "")
 SMS_API_SECRET = os.environ.get("SMS_API_SECRET", "")
 SMS_SENDER = os.environ.get("SMS_SENDER") or "SMS."
 SMS_LIVE = bool(SMS_API_KEY and SMS_API_SECRET)
+DEFAULT_EXCEPTION_REPORTER_FILTER = "config.errors.ErrorFilter"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 7 * 1024 * 1024
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

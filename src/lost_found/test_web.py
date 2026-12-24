@@ -1,8 +1,10 @@
 """Exercise the HTTP flows only inside Django's disposable test database."""
 from datetime import datetime, timedelta
+from http.client import BadStatusLine, IncompleteRead
 from io import BytesIO
 from os import utime
 from pathlib import Path
+from re import search
 from tempfile import TemporaryDirectory
 from threading import Barrier, Thread
 from time import sleep, time
@@ -277,36 +279,42 @@ class WebTests(TestCase):
         self.addCleanup(patch.stop)
         return patch.start()
 
+    def texted_otp(self, sms):
+        return search("[0-9]{6}", parse_qs(sms.call_args.args[0].data.decode())["message"][0]).group()
+
     def emailed_link(self):
         return next(line for line in mail.outbox[-1].body.splitlines() if line.startswith("http"))
 
     def test_live_channels_send_and_never_show_the_codes(self):
         sms = self.live()
         self.send("/register/?next=%2Fposts%2Fnew%2F", **self.details)
-        state = self.client.session["verification"]
+        otp, token = self.texted_otp(sms), self.emailed_link().split("/")[4]
         self.assertEqual(mail.outbox[0].to, [self.details["email"]])
         request = sms.call_args.args[0]
         self.assertEqual((request.full_url, request.get_method()), (delivery.SMS_URL, "POST"))
         self.assertEqual(request.get_header("Authorization"), "Basic a2V5OnNlY3JldA==")
         sent = parse_qs(request.data.decode())
         self.assertEqual((sent["msisdn"], sent["sender"]), ([self.details["phone_number"]], ["SMS."]))
-        self.assertIn(state["otp"], sent["message"][0])
+        for secret in (otp, token):  # the session file must not hold them either
+            self.assertNotIn(secret, str(dict(self.client.session)))
         self.assertLessEqual(len(sent["message"][0]), 70)
         shown = self.visit("verify")
-        self.assertNotContains(shown, state["otp"])
-        self.assertNotContains(shown, state["link"])
+        self.assertNotContains(shown, otp)
+        self.assertNotContains(shown, token)
         self.assertNotContains(shown, "โหมดทดสอบ")
+        self.send("/verify/", email="")
+        self.assertFalse(Account.objects.get().email_verified)
 
         link = self.emailed_link()
         self.assertContains(self.client.get(link), self.details["email"])
         self.assertFalse(Account.objects.get().email_verified)  # opening alone is not enough
         self.assertIn("/verify/?next=", self.send(link).url)
         self.assertTrue(Account.objects.get().email_verified)
-        self.assertEqual(self.send("/verify/?next=%2Fposts%2Fnew%2F", otp=state["otp"]).url,
+        self.assertEqual(self.send("/verify/?next=%2Fposts%2Fnew%2F", otp=otp).url,
                          "/login/?next=%2Fposts%2Fnew%2F")
 
     def test_emailed_link_works_in_another_browser_and_expires(self):
-        self.live()
+        sms = self.live()
         self.send("/register/", **self.details)
         link, other = self.emailed_link(), Client()
         for bad in (link[:-3] + "x/", "/verify/nonsense/"):
@@ -314,9 +322,9 @@ class WebTests(TestCase):
         with mock.patch("time.time", return_value=time() + 302):
             self.assertContains(other.post(link), "ลิงก์ไม่ถูกต้องหรือหมดอายุแล้ว")
         self.assertFalse(Account.objects.get().email_verified)
-        otp = self.client.session["verification"]["otp"]
-        self.send("/verify/", otp=otp)
-        self.assertEqual(other.post(link).url, "/login/")
+        self.send("/verify/", otp=self.texted_otp(sms))
+        self.assertEqual(Client(enforce_csrf_checks=True).post(link).status_code, 403)
+        self.assertEqual(other.post(link + "?next=https://example.com/").url, "/login/")
         # The first browser moves on by itself once both are verified.
         self.assertRedirects(self.client.get("/verify/"), "/login/")
 
@@ -349,15 +357,42 @@ class WebTests(TestCase):
         self.assertContains(shown, "ส่งอีเมลไม่สำเร็จ")
         self.assertContains(shown, "ส่ง SMS ไม่สำเร็จ")
         self.assertTrue(Account.objects.exists())
-        for secret in (self.details["phone_number"], self.client.session["verification"]["otp"]):
+        for secret in (self.details["phone_number"], self.texted_otp(sms)):
             self.assertNotIn(secret, "".join(logs.output))
         sms.side_effect = lambda *a, **k: BytesIO(b'{"phone_number_list": [], "bad_phone_number_list": [{}]}')
         with self.assertLogs("django.server"):
             self.assertFalse(delivery.send_otp("0800000001", "123456"))
+        for broken in (IncompleteRead(b""), BadStatusLine("x")):
+            sms.side_effect = broken
+            with self.assertLogs("django.server"):
+                self.assertFalse(delivery.send_otp("0800000001", "123456"))
         sms.side_effect = HTTPError(delivery.SMS_URL, 403, "", {}, BytesIO(b'{"error": {"name": "ERROR_USER_TRIAL"}}'))
         with self.assertLogs("django.server") as logs:
             self.assertFalse(delivery.send_otp("0800000001", "123456"))
         self.assertIn("ERROR_USER_TRIAL", logs.output[0])
+
+    def test_error_pages_do_not_reveal_sent_codes(self):
+        sms = self.live()
+        self.send("/register/", **self.details)
+        secrets = [self.texted_otp(sms), self.emailed_link().split("/")[4], "a2V5OnNlY3JldA=="]
+        self.client.raise_request_exception = False
+        # Input that used to crash the comparison is now just a wrong code.
+        form = '--b\r\nContent-Disposition: form-data; name="otp"\r\n\r\n\\ud800\r\n--b--\r\n'
+        odd = self.client.generic("POST", "/verify/", form, "multipart/form-data; boundary=b; charset=unicode_escape")
+        self.assertEqual(odd.status_code, 302)
+        self.assertEqual(self.client.post("/verify/?next=/" + "x" * 20000, {"otp": "1"}).status_code, 302)
+        cache.delete(f"send-wait:{Account.objects.get().pk}")
+        with self.settings(DEBUG=True), self.assertLogs("django.request"):
+            with mock.patch("lost_found.accounts.page", side_effect=RuntimeError("page")):
+                crash = self.client.get("/verify/")
+            sms.side_effect = RuntimeError("sms")  # fails where the key and the code are local variables
+            crash_sending = self.client.post("/verify/", {"resend": ""})
+        secrets.append(self.texted_otp(sms))
+        for result in (crash, crash_sending):
+            self.assertEqual(result.status_code, 500)
+            self.assertIn(b"RuntimeError", result.content)
+            for secret in secrets:
+                self.assertNotIn(secret.encode(), result.content)
 
     def test_wrong_codes_count_even_with_an_old_session(self):
         self.send("/register/", **self.details)
@@ -378,7 +413,8 @@ class WebTests(TestCase):
             self.send("/register/", **self.details)
             state, shown = self.client.session["verification"], self.visit("verify")
         self.assertContains(shown, state["otp"])
-        self.assertNotContains(shown, state["link"])
+        self.assertEqual(state["link"], "")
+        self.assertNotContains(shown, "name=\"email\"")
 
     def test_lists_keep_both_sides_matching_and_allow_typing(self):
         self.people()
