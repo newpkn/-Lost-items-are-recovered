@@ -1,5 +1,5 @@
 """Exercise the HTTP flows only inside Django's disposable test database."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import BytesIO
 from os import utime
 from pathlib import Path
@@ -111,11 +111,16 @@ class WebTests(TestCase):
 
     def post_data(self, found=False):
         data = dict(item_name="ขวดน้ำ", category_text="ภาชนะ", color_text="เขียว", place_text="ห้องสมุด",
-                    event_date=timezone.localdate().isoformat(), event_time="08:00",
+                    event_date=(timezone.localdate() - timedelta(days=1)).isoformat(), event_time="08:00",
                     public_detail="ฝาเกลียว", private_detail="ลักษณะที่ไม่เผยแพร่")
         if found:
             data["picture"] = photo()
         return data
+
+    def receipt_data(self, when=None, **extra):
+        when = timezone.localtime(when)
+        return dict(return_point="ห้องสมุด", received_date=when.date().isoformat(),
+                    received_time=when.strftime("%H:%M"), confirmed="on") | extra
 
     def make_post(self, found=False):
         self.as_user(self.finder if found else self.owner)
@@ -128,7 +133,7 @@ class WebTests(TestCase):
         self.visit("review", post.pk)
         url = reverse("review", args=[post.pk])
         if found:
-            self.send(url, action="receive", return_point="ห้องสมุด")
+            self.send(url, action="receive", **self.receipt_data())
         self.assertEqual(self.client.post(url, {"action": "approve"}).status_code, 403)
         self.as_user(self.admin)
         self.send(url, action="approve")
@@ -224,7 +229,7 @@ class WebTests(TestCase):
         self.as_user(self.officer)
         self.visit("reports")
         self.visit("receive", report.pk)
-        self.send(reverse("receive", args=[report.pk]), return_point="ห้องสมุด")
+        self.send(reverse("receive", args=[report.pk]), **self.receipt_data())
         self.as_user(self.owner)
         self.assertContains(self.visit("home"), "bell unread")
         self.assertContains(self.visit("notifications"), url)
@@ -360,3 +365,84 @@ class WebTests(TestCase):
         old.save()
         self.assertContains(self.visit("detail", old.pk), "ร่มเก่า")
         self.assertContains(self.visit("home"), "ร่มเก่า")
+
+    def assert_receipt_rejected(self, url, found_at, **extra):
+        cases = {
+            "confirmed": self.receipt_data(confirmed=""),
+            "received_time": self.receipt_data(timezone.now() + timedelta(minutes=2)),
+            "return_point": self.receipt_data(return_point="ก" * 121),
+            "received_date": self.receipt_data(received_date=""),
+        }
+        cases["before"] = self.receipt_data(found_at - timedelta(minutes=1))
+        for name, data in cases.items():
+            with self.subTest(name):
+                result = self.client.post(url, data | extra)
+                self.assertEqual(result.status_code, 200)
+                field = "received_time" if name == "before" else name
+                self.assertIn(field, result.context["receipt_form"].errors)
+
+    def test_found_post_receipt_is_checked_on_the_server(self):
+        self.people()
+        self.as_user(self.finder)
+        self.send("/posts/new/?type=found", **self.post_data(True))
+        post = Post.objects.get()
+        url = reverse("review", args=[post.pk])
+        self.as_user(self.poster)
+        self.assertEqual(self.client.post(url, self.receipt_data() | {"action": "receive"}).status_code, 403)
+        self.as_user(self.officer)
+        page = self.visit("review", post.pk)
+        self.assertContains(page, "ได้รับของจริงและตรวจแล้วว่าตรงกับประกาศ")
+        form = page.context["receipt_form"]
+        self.assertEqual(form["return_point"].value(), self.officer.return_point)
+        self.assertEqual(form["received_date"].value(), timezone.localdate())
+        found_at = timezone.make_aware(datetime.combine(post.event_date, post.event_time))
+        self.assert_receipt_rejected(url, found_at, action="receive")
+        post.refresh_from_db()
+        self.assertEqual((post.received_at, post.received_by_staff, post.return_point), (None, None, None))
+
+        when = found_at + timedelta(hours=1)
+        self.send(url, action="receive", **self.receipt_data(when, return_point="สำนักงาน"))
+        post.refresh_from_db()
+        self.assertEqual((post.received_at, post.received_by_staff, post.return_point),
+                         (when, self.officer, "สำนักงาน"))
+        self.send(url, action="receive", **self.receipt_data())  # already received
+        post.refresh_from_db()
+        self.assertEqual(post.received_at, when)
+
+    def make_report(self, lost, found_at):
+        return FoundReport.objects.create(
+            lost_post=lost, reporter_user=self.finder, found_detail="พบใต้โต๊ะ", found_place="ห้องสมุด",
+            found_at=found_at, return_point="ห้องสมุด",
+        )
+
+    def test_report_receipt_is_checked_and_backdating_still_alerts_the_owner(self):
+        self.people()
+        lost = self.make_post()
+        # Seconds in the stored find time, as an exact clock reading would have.
+        found_at = (timezone.now() - timedelta(hours=2)).replace(second=30)
+        report = self.make_report(lost, found_at)
+        url = reverse("receive", args=[report.pk])
+        self.as_user(self.owner)
+        self.visit("notifications")
+        self.assertNotContains(self.visit("home"), "bell unread")
+
+        self.as_user_keeping_alerts(self.officer)
+        page = self.visit("receive", report.pk)
+        self.assertContains(page, "ตรวจว่าของจริงตรงกับรายการแจ้งพบแล้ว")
+        self.assertContains(page, "เจ้าหน้าที่ ทดสอบ")
+        self.assert_receipt_rejected(url, found_at)
+        report.refresh_from_db()
+        self.assertEqual((report.report_status, report.received_at), (ReportStatus.PENDING, None))
+        self.as_user_keeping_alerts(self.owner)
+        self.assertNotContains(self.visit("home"), "bell unread")
+
+        # Same minute as the find, and earlier than the owner's last visit.
+        self.as_user_keeping_alerts(self.officer)
+        self.send(url, **self.receipt_data(found_at))
+        report.refresh_from_db()
+        self.assertEqual(report.report_status, ReportStatus.RECEIVED)
+        self.assertEqual(report.received_at, found_at)
+        self.as_user_keeping_alerts(self.owner)
+        self.assertContains(self.visit("home"), "bell unread")
+        self.assertContains(self.visit("notifications"), reverse("report_claim", args=[report.pk]))
+        self.assertNotContains(self.visit("home"), "bell unread")

@@ -119,7 +119,9 @@ input:not([type=checkbox]),select,textarea{width:100%;min-width:0;font-weight:40
 .field input:not([type=checkbox]),label input:not([type=checkbox]),select,textarea,input[name=otp]{background:white;border:1px solid #c9d3e7;border-radius:11px;padding:11px 13px;color:var(--ink);min-height:46px}
 input::placeholder,textarea::placeholder{color:#7885a2}
 textarea{resize:vertical;display:block}
-.check{display:flex;gap:10px;align-items:center}
+.check{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.check label{flex:1}
+.check .errorlist,.check small{flex-basis:100%}
 .check input{width:19px;height:19px;accent-color:var(--primary);flex:none}
 .required,.errorlist{color:#b52f22}
 .errorlist{font-size:14px;list-style:none;padding:0;margin:5px 0 0}

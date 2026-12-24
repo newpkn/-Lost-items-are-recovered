@@ -26,15 +26,15 @@ def identity(request):
 
 
 def has_updates(request, member):
-    # The six-table RDM stores the events themselves. Keep only a per-session
-    # "last seen" timestamp, and use EXISTS instead of loading private content.
+    # The six-table RDM stores the events themselves. Keep only per-session
+    # "last seen" markers, and use EXISTS instead of loading private content.
     if not member:
         return False
     last_seen = request.session.get("alerts_seen")
     reports = FoundReport.objects.filter(
         lost_post__in=Post.objects.published().filter(author_user=member),
         report_status=ReportStatus.RECEIVED,
-    )
+    ).exclude(pk__in=request.session.get("seen_reports", []))
     decisions = Claim.objects.filter(claimant=member, decided_at__isnull=False)
     lost = Post.objects.published().filter(author_user=member, post_type=PostType.LOST)
     found = Post.objects.published().filter(post_type=PostType.FOUND).filter(
@@ -49,7 +49,6 @@ def has_updates(request, member):
     )
     if last_seen:
         cutoff = datetime.fromisoformat(last_seen)
-        reports = reports.filter(received_at__gt=cutoff)
         decisions = decisions.filter(decided_at__gt=cutoff)
         results = results.filter(reviewed_at__gt=cutoff)
         lost = lost.filter(Q(reviewed_at__gt=cutoff) | Exists(found.filter(reviewed_at__gt=cutoff)))

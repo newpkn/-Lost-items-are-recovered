@@ -1,5 +1,6 @@
 import io
 import warnings
+from datetime import datetime
 from uuid import uuid4
 
 from django import forms
@@ -165,6 +166,46 @@ class ReportForm(forms.Form):
         if stamp > timezone.now():
             raise ValidationError("เวลาที่พบต้องไม่อยู่ในอนาคต")
         return stamp
+
+
+class ReceiptForm(forms.Form):
+    """Taking the physical item into custody (BR-2.16, UI-18, UI-24)."""
+    return_point = required_text("จุดรับคืน")
+    received_date = forms.DateField(label="วันที่รับฝาก", widget=forms.DateInput(
+        format="%Y-%m-%d", attrs={"type": "date"}
+    ))
+    received_time = forms.TimeField(label="เวลารับฝาก", widget=forms.TimeInput(
+        format="%H:%M", attrs={"type": "time"}
+    ))
+    confirmed = forms.BooleanField()
+
+    def __init__(self, found_at, confirm_label, return_point, data=None):
+        now = timezone.localtime()
+        super().__init__(data, label_suffix="", initial={
+            "return_point": return_point, "received_date": now.date(), "received_time": now.time(),
+        })
+        self.found_at = found_at
+        self.fields["confirmed"].label = confirm_label
+        self.fields["received_date"].widget.attrs["max"] = now.date().isoformat()
+
+    def clean(self):
+        data = super().clean()
+        date, time = data.get("received_date"), data.get("received_time")
+        if date is None or time is None:
+            return data
+        stamp = timezone.make_aware(datetime.combine(date, time))
+        if stamp > timezone.now():
+            self.add_error("received_time", "เวลารับฝากต้องไม่อยู่ในอนาคต")
+        elif stamp < self.found_at:
+            # The inputs stop at minutes; the same minute as the find is allowed.
+            if stamp.replace(second=0, microsecond=0) == self.found_at.replace(second=0, microsecond=0):
+                data["received_at"] = self.found_at
+            else:
+                found = timezone.localtime(self.found_at).strftime("%d/%m/%Y %H:%M")
+                self.add_error("received_time", f"เวลารับฝากต้องไม่ก่อนเวลาที่พบ ({found})")
+        else:
+            data["received_at"] = stamp
+        return data
 
 
 class ClaimForm(forms.Form):

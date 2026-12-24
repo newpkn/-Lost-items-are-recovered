@@ -7,7 +7,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 
 from .access import access, page
-from .forms import ReportForm
+from .forms import ReceiptForm, ReportForm
 from .models import Claim, ClaimStatus, FoundReport, Post, PostStatus, PostType, ReportStatus
 
 
@@ -56,6 +56,8 @@ def notifications(request):
     direct = FoundReport.objects.select_related("lost_post").filter(
         lost_post__in=lost, report_status=ReportStatus.RECEIVED
     ).order_by("-received_at")
+    # Receipt times are typed by staff and may be backdated, so remember what was listed.
+    request.session["seen_reports"] = [report.pk for report in direct]
     decisions = Claim.objects.filter(claimant=request.member).exclude(
         claim_status=ClaimStatus.PENDING
     ).select_related("report__lost_post", "found_post", "handover").order_by("-decided_at")
@@ -108,15 +110,21 @@ def receive(request, pk):
     if request.method == "POST":
         query = query.select_for_update()
     report = get_object_or_404(query, pk=pk)
-    if request.method == "POST":
-        point = request.POST.get("return_point", "").strip()
-        if not 1 <= len(point) <= 120 or report.report_status != ReportStatus.PENDING:
-            raise ValidationError("ตรวจสอบจุดรับคืนและสถานะการรับฝาก")
-        report.return_point = point
-        report.received_at, report.received_by_staff = timezone.now(), request.staff
+    if request.method == "POST" and report.report_status != ReportStatus.PENDING:
+        raise ValidationError("ตรวจสอบจุดรับคืนและสถานะการรับฝาก")
+    receipt_form = None
+    if report.report_status == ReportStatus.PENDING:
+        receipt_form = ReceiptForm(
+            report.found_at, "ตรวจว่าของจริงตรงกับรายการแจ้งพบแล้ว", report.return_point,
+            request.POST if request.method == "POST" else None,
+        )
+    if request.method == "POST" and receipt_form.is_valid():
+        report.return_point = receipt_form.cleaned_data["return_point"]
+        report.received_at = receipt_form.cleaned_data["received_at"]
+        report.received_by_staff = request.staff
         report.report_status = ReportStatus.RECEIVED
         report.save()
         messages.success(request, "รับฝากแล้ว รายการนี้ปรากฏในการแจ้งเตือนของเจ้าของประกาศแล้ว")
         return redirect("reports")
     return page(request, "receive", "ยืนยันรับฝากจากการแจ้งพบ", "reports",
-                report=report, post=report.lost_post)
+                report=report, post=report.lost_post, receipt_form=receipt_form)

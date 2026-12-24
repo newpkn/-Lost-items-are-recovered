@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.storage import default_storage
@@ -8,7 +10,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 
 from .access import access, page
-from .forms import PostForm, store_photo
+from .forms import PostForm, ReceiptForm, store_photo
 from .models import Post, PostType, PostStatus, Claim
 
 
@@ -101,16 +103,25 @@ def review(request, pk):
     if request.method == "POST":
         source = source.select_for_update()
     post = get_object_or_404(source, pk=pk)
-    if request.method == "POST":
-        action = request.POST.get("action")
-        if action == "receive":
-            point = request.POST.get("return_point", "").strip()
-            if post.post_type != PostType.FOUND or post.received_at or not 1 <= len(point) <= 120:
-                raise ValidationError("ตรวจสอบจุดรับคืนและสถานะรับฝากอีกครั้ง")
-            post.received_at, post.received_by_staff, post.return_point = timezone.now(), request.staff, point
+    action = request.POST.get("action") if request.method == "POST" else None
+    receipt_form = None
+    if post.post_type == PostType.FOUND and not post.received_at:
+        receipt_form = ReceiptForm(
+            timezone.make_aware(datetime.combine(post.event_date, post.event_time)),
+            "ได้รับของจริงและตรวจแล้วว่าตรงกับประกาศ", request.staff.return_point,
+            request.POST if action == "receive" else None,
+        )
+    if action == "receive":
+        if receipt_form is None:
+            raise ValidationError("ตรวจสอบจุดรับคืนและสถานะรับฝากอีกครั้ง")
+        if receipt_form.is_valid():
+            post.received_at = receipt_form.cleaned_data["received_at"]
+            post.return_point = receipt_form.cleaned_data["return_point"]
+            post.received_by_staff = request.staff
             post.save()
             messages.success(request, "ยืนยันรับฝากแล้ว")
             return redirect("review", pk)
+    elif request.method == "POST":
         note = request.POST.get("review_note", "").strip()[:3000]
         if action == "approve":
             if request.staff.permission_level != 1:
@@ -126,7 +137,8 @@ def review(request, pk):
         post.save()
         messages.success(request, f"บันทึกประกาศ P{post.pk:03d} · {post.post_status}")
         return redirect("reviews")
-    return page(request, "review", "ตรวจและอนุมัติประกาศ", "reviews", post=post)
+    return page(request, "review", "ตรวจและอนุมัติประกาศ", "reviews", post=post,
+                receipt_form=receipt_form)
 
 
 @access(methods=("GET",))
