@@ -80,6 +80,10 @@ def report_new(request, pk=None):
         if not request.staff:
             raise PermissionDenied
         return page(request, "report_select", "บันทึกแจ้งพบแทน", "reports", posts=choices)
+    # Only a returned post explains itself; one never published stays "not found" (TC-065).
+    if Post.objects.filter(pk=pk, post_type=PostType.LOST, post_status=PostStatus.RETURNED).exists():
+        messages.error(request, "ประกาศนี้คืนของแล้ว จึงแจ้งพบเพิ่มไม่ได้")
+        return redirect("reports" if request.staff else "home")
     post = get_object_or_404(choices, pk=pk)
     if request.member and request.member.pk == post.author_user_id:
         raise PermissionDenied
