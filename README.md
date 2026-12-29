@@ -204,3 +204,31 @@ if ($testResult -ne 0) { throw "Database tests failed" }
 ```
 
 ไฟล์หลักอยู่ใน `src/lost_found/` ได้แก่ `models.py`, `migrations/0001_initial.py`, `migrations/0002_chat_message.py` และ `tests.py` คำสั่ง `migrate` นำโครงสร้างที่กำหนดไว้แล้วไปใช้ ไม่ต้องสร้างตารางซ้ำด้วยมือใน Workbench
+
+## สำรองและกู้คืนข้อมูล (NFR-4.9, NFR-4.10)
+
+เปิด Docker Desktop แล้วรันใน PowerShell จากโฟลเดอร์โปรเจกต์
+
+| ต้องการ | คำสั่ง |
+|---|---|
+| สำรองข้อมูล เว็บใช้งานต่อได้ | `powershell -ExecutionPolicy Bypass -File .\backup.ps1` |
+| ลองกู้คืนชุดล่าสุดในฐานทดสอบชั่วคราว ไม่แตะข้อมูลจริง | `powershell -ExecutionPolicy Bypass -File .\restore.ps1` |
+| กู้คืนทับข้อมูลจริง ต้องพิมพ์ `RESTORE` เพื่อยืนยัน | `powershell -ExecutionPolicy Bypass -File .\restore.ps1 -Live` |
+
+- แต่ละชุดอยู่ใน `backups\<วันที่_เวลา>\` มีฐานข้อมูล รูปประกาศ รูปหลักฐาน และ `manifest.json` สำหรับตรวจว่าไฟล์ไม่เสีย เก็บ 14 ชุดล่าสุด เปลี่ยนได้ด้วย `-Keep`
+- เลือกชุดเองด้วย `-From <โฟลเดอร์>` ก่อนกู้คืนจริง ระบบเก็บข้อมูลปัจจุบันไว้ใน `backups\before-restore\` ให้ก่อน และทุกคนต้องเข้าสู่ระบบใหม่หลังกู้คืน
+- **ชุดสำรองมีข้อมูลส่วนตัวและไม่ได้เข้ารหัส** ห้าม commit (กันไว้ใน `.gitignore` แล้ว) และห้ามส่งต่อ ควรเก็บอีกชุดไว้นอกเครื่องนี้ เช่น `-To E:\backups` เพราะถ้าดิสก์เสีย ชุดในเครื่องจะหายไปด้วย
+- ชุดสำรองไม่มี `.env` และรหัสตั้งค่าเจ้าหน้าที่คนแรก ให้เก็บ `.env` แยกไว้ในที่ปลอดภัย
+
+### ตั้งให้สำรองทุกวันเวลา 12:00 น.
+
+รันครั้งเดียวจากโฟลเดอร์โปรเจกต์ ต้องเปิดเครื่อง เข้าสู่ระบบ Windows และเปิด Docker Desktop ไว้ ถ้าพลาดเวลาจะรันเมื่อเปิดเครื่อง และถ้าไม่สำเร็จจะลองใหม่ทุก 30 นาที ไม่เกิน 3 ครั้ง
+
+```powershell
+$action = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PWD\backup.ps1`""
+$trigger = New-ScheduledTaskTrigger -Daily -At 12:00
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 30)
+Register-ScheduledTask -TaskName 'Lost-and-found backup' -Action $action -Trigger $trigger -Settings $settings
+```
+
+ดูผลครั้งล่าสุดด้วย `Get-ScheduledTaskInfo 'Lost-and-found backup'` ค่า `LastTaskResult` เป็น 0 คือสำเร็จ ยกเลิกด้วย `Unregister-ScheduledTask 'Lost-and-found backup'`
