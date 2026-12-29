@@ -10,3 +10,4 @@ media/
 staticfiles/
 
 backups/
+e2e-results/

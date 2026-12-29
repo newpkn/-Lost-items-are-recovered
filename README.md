@@ -209,6 +209,27 @@ try {
 if ($testResult -ne 0) { throw "Database tests failed" }
 ```
 
+### ทดสอบด้วยเบราว์เซอร์จริง (Playwright)
+
+เทสต์ใน `src/e2e/browser_flows.py` เปิดเบราว์เซอร์แล้วกดใช้งานเว็บแบบผู้ใช้ เช่น ลงประกาศจนคืนของสำเร็จ แชต และการแสดงผลที่จอกว้าง 320px ใช้ฐานข้อมูลชั่วคราวและไม่ส่งอีเมลหรือ SMS จริง ครั้งแรกจะดาวน์โหลดเบราว์เซอร์ จึงใช้เวลาหลายนาทีและพื้นที่หลาย GB
+
+```powershell
+$env:TEST_DB_PASSWORD = [guid]::NewGuid().ToString("N")
+$testProject = "lost-and-found-e2e-" + [guid]::NewGuid().ToString("N").Substring(0,8)
+try {
+  foreach ($browser in "chromium", "firefox", "webkit") {
+    $env:BROWSER = $browser
+    docker compose -f compose.test.yaml -p $testProject run -T --rm e2e
+    if ($LASTEXITCODE -ne 0) { Write-Warning "$browser ไม่ผ่าน ดูภาพหน้าจอใน e2e-results" }
+  }
+} finally {
+  docker compose -f compose.test.yaml -p $testProject down
+  Remove-Item Env:\TEST_DB_PASSWORD, Env:\BROWSER
+}
+```
+
+`chromium` ใช้แทน Chrome และ Edge, `webkit` ใช้แทน Safari (NFR-5.3) แต่ไม่ใช่ตัวโปรแกรมจริง ก่อนส่งงานควรเปิดดูใน Safari จริงด้วย ถ้าเทสต์ไม่ผ่าน ภาพหน้าจอตอนนั้นจะอยู่ใน `e2e-results\`
+
 ไฟล์หลักอยู่ใน `src/lost_found/` ได้แก่ `models.py`, `migrations/0001_initial.py`, `migrations/0002_chat_message.py` และ `tests.py` คำสั่ง `migrate` นำโครงสร้างที่กำหนดไว้แล้วไปใช้ ไม่ต้องสร้างตารางซ้ำด้วยมือใน Workbench
 
 ## สำรองและกู้คืนข้อมูล (NFR-4.9, NFR-4.10)

@@ -31,6 +31,25 @@ services:
       MYSQL_PASSWORD: ${TEST_DB_PASSWORD:?Set a temporary test password}
     command: python manage.py test --noinput --verbosity 2
 
+  # Real browsers (Playwright). Started only when asked for by name.
+  e2e:
+    extends:
+      service: tests
+    profiles: [e2e]
+    image: lost-and-found-web-app-e2e
+    build:
+      context: .
+      dockerfile: Dockerfile.e2e
+    pull_policy: build
+    shm_size: 1gb
+    volumes:
+      - ./e2e-results:/results
+    environment:
+      BROWSER: ${BROWSER:-chromium}
+      # Playwright runs an event loop in the test's thread; the tests themselves are synchronous.
+      DJANGO_ALLOW_ASYNC_UNSAFE: "1"
+    command: python manage.py test e2e --pattern "browser_*.py" --noinput
+
 networks:
   default:
     internal: true

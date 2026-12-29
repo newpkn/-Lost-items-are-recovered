@@ -1,0 +1,10 @@
+# Browser tests only: the web image plus Playwright and its three browsers (NFR-5.3).
+FROM lost-and-found-web-app-web
+USER root
+ENV PLAYWRIGHT_BROWSERS_PATH=/browsers
+# libatomic1 is for Playwright's own Node.js; the slim base does not have it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 fonts-thai-tlwg \
+    && python -m pip install --no-cache-dir playwright==1.66.1 \
+    && playwright install --with-deps chromium firefox webkit \
+    && rm -rf /var/lib/apt/lists/*
