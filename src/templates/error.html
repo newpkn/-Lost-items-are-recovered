@@ -1,0 +1,18 @@
+{# Stands alone: it must render without a request, a session or the database. #}
+{% load static %}<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{% block title %}{% endblock %} · ของหายได้คืน</title>
+<link rel="icon" href="{% static 'art/logo.svg' %}">
+<link rel="stylesheet" href="{% static 'bootstrap.min.css' %}">
+<link rel="stylesheet" href="{% static 'site.css' %}">
+</head>
+<body>
+<header class="top"><div class="wrap bar"><a class="brand" href="/"><img src="{% static 'art/logo.svg' %}" alt="">ของหายได้คืน</a></div></header>
+<main class="wrap"><div class="narrow"><section class="panel empty">
+<div class="round">{% icon "Info" %}</div>
+<h1>{% block heading %}{% endblock %}</h1><p>{% block text %}{% endblock %}</p>
+<div class="actions"><a class="button primary" href="/">กลับหน้าค้นหาประกาศ</a></div>
+</section></div></main>
+</body></html>

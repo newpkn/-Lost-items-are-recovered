@@ -5,7 +5,8 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
-DEBUG = True
+# Off unless asked for: DEBUG pages show code and settings to whoever hits an error.
+DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
 
 INSTALLED_APPS = [
@@ -17,6 +18,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Django itself serves static files only while DEBUG is on.
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -59,6 +62,7 @@ TIME_ZONE = "Asia/Bangkok"
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "/static/"
+WHITENOISE_USE_FINDERS = True  # straight from the app folders, no collectstatic step
 MEDIA_ROOT = BASE_DIR / "media"
 SESSION_ENGINE = "django.contrib.sessions.backends.file"
 # Ends after 30 idle minutes: every request renews the expiry (NFR-1.9).
@@ -82,6 +86,13 @@ SMS_API_KEY = os.environ.get("SMS_API_KEY", "")
 SMS_API_SECRET = os.environ.get("SMS_API_SECRET", "")
 SMS_SENDER = os.environ.get("SMS_SENDER") or "SMS."
 SMS_LIVE = bool(SMS_API_KEY and SMS_API_SECRET)
+# With DEBUG off Django would only email errors to ADMINS, so crashes would leave no trace.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"django": {"handlers": ["console"], "level": "ERROR"}},
+}
 DEFAULT_EXCEPTION_REPORTER_FILTER = "config.errors.ErrorFilter"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 7 * 1024 * 1024
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

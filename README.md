@@ -113,7 +113,13 @@ docker run --rm --mount "type=bind,source=$PWD,target=/project" -w /project pyth
 - `src/config/settings.py` ตั้งค่าฐานข้อมูล ภาษาไทย และเขตเวลา
 - `src/config/views.py` กับ `src/templates/home.html` ตรวจการเชื่อมต่อและแสดงผลบนเว็บ
 
-ชุดนี้ใช้พัฒนาบนเครื่องตนเอง เปิด DEBUG และใช้ Django runserver ดูรายละเอียดตารางและการทดสอบได้ที่ข้อ 21.3
+### ปิดและเปิด DEBUG
+
+ค่าเริ่มต้นปิด `DEBUG` ผู้ใช้จะเห็นหน้าแจ้งข้อผิดพลาดภาษาไทย ส่วนสาเหตุจริงดูได้ด้วย `docker compose logs web --tail 40`
+
+ระหว่างแก้โค้ด ให้เพิ่ม `DJANGO_DEBUG=1` ใน `.env` แล้วรัน `docker compose up -d` จะเห็นรายละเอียดข้อผิดพลาดบนหน้าเว็บ และไฟล์ CSS หรือ JavaScript ที่แก้จะเปลี่ยนทันที ถ้าปิด `DEBUG` อยู่ ต้องรัน `docker compose restart web` หลังแก้ไฟล์เหล่านี้ ห้ามเปิดเมื่อให้คนอื่นใช้เว็บ
+
+ชุดนี้ใช้พัฒนาบนเครื่องตนเองด้วย Django runserver ดูรายละเอียดตารางและการทดสอบได้ที่ข้อ 21.3
 
 ## 21.2 เปิดฐานข้อมูลใน MySQL Workbench
 

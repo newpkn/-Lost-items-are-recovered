@@ -3,3 +3,4 @@ mysqlclient==2.2.8
 Pillow==12.2.0
 asgiref==3.14.0
 sqlparse==0.6.1
+whitenoise==6.12.0
