@@ -5,11 +5,11 @@
 
 ## แหล่งอ้างอิง
 
-[เอกสาร SA และ Requirement](https://docs.google.com/document/d/1Yz_eGuMObV4O7A1yq8SMUYM-GcaPD4-WHtK8sW9PeIk/edit) มี 7 กระบวนการ, FR 81 ข้อ, NFR 53 ข้อ, BR 93 ข้อ, 43 Use Case, 38 หน้าจอ และ 118 Test Case (นับเมื่อ 25 ธ.ค. 2569)
+[เอกสาร SA และ Requirement](https://docs.google.com/document/d/1Yz_eGuMObV4O7A1yq8SMUYM-GcaPD4-WHtK8sW9PeIk/edit) มี 7 กระบวนการ, FR 82 ข้อ, NFR 53 ข้อ, BR 95 ข้อ, 44 Use Case, 40 หน้าจอ และ 122 Test Case (นับเมื่อ 29 ธ.ค. 2569)
 
-[แบบหน้าจอบน GitHub](https://github.com/newpkn/-Lost-items-are-recovered) มีภาพ UI-01 ถึง UI-38 ทั้ง `UI-Desktop/` และ `UI-Mobile/` ภาพสถานะพิเศษใน `States/` และตารางเทียบหน้าจอกับ Use Case ใน `UI-Design.md` เปิดภาพที่ตรงกันก่อนแก้หน้าเว็บทุกครั้ง
+[แบบหน้าจอบน GitHub](https://github.com/newpkn/-Lost-items-are-recovered) มีภาพ UI-01 ถึง UI-40 ทั้ง `UI-Desktop/` และ `UI-Mobile/` ภาพสถานะพิเศษใน `States/` และตารางเทียบหน้าจอกับ Use Case ใน `UI-Design.md` แผนภาพ Use Case และ DFD ที่แก้ล่าสุดอยู่ใน `Diagrams/` เปิดภาพที่ตรงกันก่อนแก้หน้าเว็บทุกครั้ง
 
-- อ้างรหัสข้อที่เกี่ยวข้องเสมอ เช่น `BR-5.14`, `TC-092`
+- อ้างรหัสข้อที่เกี่ยวข้องเสมอ เช่น `BR-5.14`, `TC-096`
 - ถ้าเอกสารกับโค้ดไม่ตรงกัน หรือเอกสารขัดกันเอง ให้ถามก่อน อย่าเลือกเอง
 
 ## โครงสร้าง
@@ -74,6 +74,8 @@
 ตรวจเมื่อ 25 ธ.ค. 2569: รูปทั้ง 19 รูป (Use Case Diagram, DFD, ER Diagram, Relational Data Model) ผ่านแล้ว และชื่อคอลัมน์ในพจนานุกรมข้อมูลตรงกับ `models.py` ทั้ง 7 ตาราง
 
 - ER Diagram ไม่ใส่ 1, M ในรูป (ตกลงแล้ว) ให้ดูความสัมพันธ์ที่แท็บ Entity relationships
+- ลืมรหัสผ่านฝั่งผู้ใช้ (29 ธ.ค. 2569) มีใน Doc และ Sheet แล้ว: FR-1.12, BR-1.15, BR-1.16, UC1.10, UI-39, UI-40, TC-023 ถึง TC-026 และกระแสข้อมูล 019, 020
+- ยังต้องเปลี่ยนรูปใน Doc: Use Case Diagram ภาพรวม, Use Case Diagram P1 และ DFD P1 ใช้ไฟล์ใน `Diagrams/` และใส่ภาพ UI-39, UI-40 ใต้หัวข้อในแท็บหน้าจอ
 - `POST.event_time` บังคับกรอกที่ฟอร์ม (BR-2.5) แต่คอลัมน์ยังว่างได้สำหรับประกาศเก่า
 
 ## จบงาน
