@@ -25,7 +25,14 @@ services:
 
   web:
     build: .
-    command: python manage.py runserver 0.0.0.0:8000
+    # Public: a real server. One process with threads, so the login and OTP counters are shared.
+    command:
+      - sh
+      - -c
+      - >-
+        if [ -n "$$PUBLIC_HOST" ];
+        then exec gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 1 --threads 8 --worker-tmp-dir /dev/shm;
+        else exec python manage.py runserver 0.0.0.0:8000; fi
     volumes:
       - ./src:/app
     ports:
@@ -33,6 +40,7 @@ services:
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Missing DJANGO_SECRET_KEY}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
+      PUBLIC_HOST: ${PUBLIC_HOST:-}
       MYSQL_HOST: db
       LOCAL_VERIFICATION: "1"
       EMAIL_HOST: ${EMAIL_HOST:-}

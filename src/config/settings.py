@@ -5,9 +5,16 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
+# The site's name on the internet, such as lostfound.example.ts.net. Empty means this computer only.
+PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "").strip().removeprefix("https://").strip("/")
 # Off unless asked for: DEBUG pages show code and settings to whoever hits an error.
-DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
+DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1" and not PUBLIC_HOST
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
+if PUBLIC_HOST:
+    ALLOWED_HOSTS.append(PUBLIC_HOST)
+    # NFR-1.2: Tailscale ends HTTPS on this computer and says so in this header.
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
 
 INSTALLED_APPS = [
     "django.contrib.staticfiles",
@@ -21,6 +28,8 @@ MIDDLEWARE = [
     # Django itself serves static files only while DEBUG is on.
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    # Before anything reads the body; after the session, which the error page needs.
+    "config.public.limit_body",
     "django.middleware.common.CommonMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -71,7 +80,7 @@ SESSION_SAVE_EVERY_REQUEST = True
 SESSION_COOKIE_HTTPONLY = True
 MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 # Local development only: a channel without a provider below is shown on the page instead.
-LOCAL_VERIFICATION = os.environ.get("LOCAL_VERIFICATION", "0") == "1"
+LOCAL_VERIFICATION = os.environ.get("LOCAL_VERIFICATION", "0") == "1" and not PUBLIC_HOST
 # Verification email (FR-1.3). Gmail needs an app password, shown with spaces.
 EMAIL_HOST = os.environ.get("EMAIL_HOST") or "smtp.gmail.com"
 EMAIL_PORT = 587

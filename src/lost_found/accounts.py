@@ -17,6 +17,8 @@ from django.urls import reverse
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.http import url_has_allowed_host_and_scheme
 
+from config.public import client_ip
+
 from .access import access, page
 from .delivery import send_link, send_otp
 from .forms import LoginForm, RegisterForm, StaffForm, PermissionsForm, SetupForm
@@ -64,7 +66,7 @@ def challenge(request, user):
         if not allowed(f"send-wait:{user.pk}", 1, 60):
             problem = "กรุณารออย่างน้อย 1 นาทีก่อนขอรหัสใหม่"
         elif not (allowed(f"send-user:{user.pk}", 5, 3600)
-                  and allowed(f"send-ip:{request.META.get('REMOTE_ADDR')}", 30, 3600)):
+                  and allowed(f"send-ip:{client_ip(request)}", 30, 3600)):
             problem = "ขอรหัสครบจำนวนแล้ว กรุณาลองใหม่ในอีก 1 ชั่วโมง"
     if problem:
         messages.error(request, problem)
@@ -190,7 +192,7 @@ def login(request, employee=False):
     if request.method == "POST" and form.is_valid():
         name = form.cleaned_data["identifier"]
         account = model.objects.filter(Q(email=name) | Q(phone_number=name)).first()
-        key = f"fail:{employee}:{request.META.get('REMOTE_ADDR')}:{account.pk if account else 0}"
+        key = f"fail:{employee}:{client_ip(request)}:{account.pk if account else 0}"
         if cache.get(key, 0) >= 8:
             form.add_error(None, "กรุณารอ 5 นาทีแล้วลองอีกครั้ง")
         elif not account or not account.check_password(form.cleaned_data["password"]):

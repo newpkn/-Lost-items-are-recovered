@@ -350,6 +350,33 @@ class WebTests(TestCase):
         self.assertEqual((len(mail.outbox), sms.call_count), (1, 5))
         self.assertContains(self.visit("verify"), "ขอรหัสครบจำนวนแล้ว")
 
+    def test_public_site_sends_https_links_and_limits_each_visitor(self):
+        self.live()
+        host = "site.example.ts.net"
+        public = self.settings(PUBLIC_HOST=host, ALLOWED_HOSTS=[host], SESSION_COOKIE_SECURE=True,
+                               CSRF_COOKIE_SECURE=True, SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"))
+        public.enable()
+        self.addCleanup(public.disable)
+
+        def visitor(address):
+            return Client(enforce_csrf_checks=True, headers={
+                "host": host, "x-forwarded-proto": "https", "x-forwarded-for": address})
+
+        def send(client, path, **data):
+            token = search('name="csrfmiddlewaretoken" value="([^"]+)', client.get(path).content.decode()).group(1)
+            return client.post(path, data | {"csrfmiddlewaretoken": token}, headers={"origin": f"https://{host}"})
+
+        first, second = visitor("203.0.113.1"), visitor("203.0.113.2")
+        self.assertEqual(send(first, "/register/", **self.details).url, "/verify/")
+        self.assertTrue(self.emailed_link().startswith(f"https://{host}/verify/"))
+        self.assertTrue(first.cookies["sessionid"]["secure"] and first.cookies["csrftoken"]["secure"])
+
+        wrong = {"identifier": self.details["email"], "password": "wrong"}
+        for n in range(8):
+            send(first, "/login/", **wrong)
+        self.assertContains(send(first, "/login/", **wrong), "กรุณารอ 5 นาที")
+        self.assertNotContains(send(second, "/login/", **wrong), "กรุณารอ 5 นาที")
+
     def test_failed_sending_is_reported_without_losing_the_account(self):
         sms = self.live()
         sms.side_effect = OSError

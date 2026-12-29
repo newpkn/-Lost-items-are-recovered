@@ -11,3 +11,6 @@ staticfiles/
 
 backups/
 e2e-results/
+
+# Passwords, this computer only
+superadmin-lostfound*.txt
