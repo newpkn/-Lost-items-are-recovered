@@ -9,6 +9,7 @@ from django.db.models import Case, F, Q, When
 from django.db.models.functions import Length, Now, Trim
 from django.db.models.lookups import GreaterThan
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 
 def present(field):
@@ -54,6 +55,10 @@ class LoginDetails(models.Model):
 
     def check_password(self, raw_password):
         return check_password(raw_password, self.password_hash)
+
+    def password_mark(self, purpose):
+        """Changes with the password, so what was issued under the old one stops working."""
+        return salted_hmac(purpose, self.password_hash, algorithm="sha256").hexdigest()
 
 
 class Account(LoginDetails):

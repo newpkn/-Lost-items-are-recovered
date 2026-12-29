@@ -20,8 +20,8 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from config.public import client_ip
 
 from .access import access, page
-from .delivery import send_link, send_otp
-from .forms import LoginForm, RegisterForm, StaffForm, PermissionsForm, SetupForm
+from .delivery import send_link, send_otp, send_reset_link
+from .forms import ForgotForm, LoginForm, RegisterForm, ResetForm, StaffForm, PermissionsForm, SetupForm
 from .models import Account, Staff
 
 
@@ -37,6 +37,7 @@ def next_url(request, name):
 
 VALID = 300  # NFR-1.8: the link and the OTP last 5 minutes.
 LINK_SALT = "verify-email"
+RESET_SALT = "reset-password"
 
 
 def can_verify():
@@ -183,6 +184,10 @@ def verify_email(request, token):
     return page(request, "verify_email", "ยืนยันอีเมล", done=True)
 
 
+def fail_key(request, employee, account):
+    return f"fail:{employee}:{client_ip(request)}:{account.pk if account else 0}"
+
+
 @access()
 def login(request, employee=False):
     if request.member or request.staff:
@@ -192,7 +197,7 @@ def login(request, employee=False):
     if request.method == "POST" and form.is_valid():
         name = form.cleaned_data["identifier"]
         account = model.objects.filter(Q(email=name) | Q(phone_number=name)).first()
-        key = f"fail:{employee}:{client_ip(request)}:{account.pk if account else 0}"
+        key = fail_key(request, employee, account)
         if cache.get(key, 0) >= 8:
             form.add_error(None, "กรุณารอ 5 นาทีแล้วลองอีกครั้ง")
         elif not account or not account.check_password(form.cleaned_data["password"]):
@@ -210,6 +215,7 @@ def login(request, employee=False):
             request.session.flush()
             rotate_token(request)
             request.session["staff" if employee else "user"] = account.pk
+            request.session["auth"] = account.password_mark("session")
             if employee:
                 target = destination(request)
                 if target.startswith("/staff/") and account.permission_level <= 2:
@@ -219,6 +225,58 @@ def login(request, employee=False):
     return page(request, "auth", "เข้าสู่ระบบเจ้าหน้าที่" if employee else "เข้าสู่ระบบ",
                 form=form, mode="staff" if employee else "login",
                 first=employee and not Staff.objects.exists(), next_url=next_url(request, "register"))
+
+
+@access()
+def forgot_password(request):
+    """Email a link for setting a new password. The answer never tells whether the account exists."""
+    if request.member or request.staff:
+        return redirect("profile")
+    form = ForgotForm(request.POST or None)
+    link = ""
+    if request.method == "POST" and form.is_valid():
+        if not (settings.EMAIL_LIVE or settings.LOCAL_VERIFICATION):
+            form.add_error(None, "ยังไม่ได้ตั้งค่าบริการส่งอีเมล")
+        elif not allowed(f"reset-ip:{client_ip(request)}", 30, 3600):
+            form.add_error(None, "ขอลิงก์ครบจำนวนแล้ว กรุณาลองใหม่ในอีก 1 ชั่วโมง")
+        else:
+            user = Account.objects.filter(email=form.cleaned_data["email"]).first()
+            # Being over an account's limit stays silent: saying so would reveal the account.
+            if user and allowed(f"reset-wait:{user.pk}", 1, 60) and allowed(f"reset-user:{user.pk}", 5, 3600):
+                token = signing.dumps([user.pk, user.password_mark(RESET_SALT)], salt=RESET_SALT)
+                path = reverse("reset_password", args=[token])
+                if settings.EMAIL_LIVE:
+                    # To the stored address, never the typed one: MySQL also matches look-alike letters.
+                    send_reset_link(user.email, request.build_absolute_uri(path))
+                else:
+                    link = path
+            return page(request, "forgot", "ลืมรหัสผ่าน", sent=True, link=link, email_live=settings.EMAIL_LIVE)
+    return page(request, "forgot", "ลืมรหัสผ่าน", form=form)
+
+
+@access()
+def reset_password(request, token):
+    accounts = Account.objects.all()
+    if request.method == "POST":
+        accounts = accounts.select_for_update()
+    try:
+        uid, mark = signing.loads(token, salt=RESET_SALT, max_age=VALID)
+        user = accounts.filter(pk=uid).first()
+    except signing.BadSignature:
+        user = None
+    # The mark no longer matches once the password has changed, so a link works only once.
+    if not user or not constant_time_compare(mark, user.password_mark(RESET_SALT)):
+        return page(request, "reset", "ตั้งรหัสผ่านใหม่", bad=True)
+    form = ResetForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        user.set_password(form.cleaned_data["password"])
+        user.save(update_fields=["password_hash"])
+        cache.delete(fail_key(request, False, user))
+        if request.member == user:
+            request.session.flush()
+        messages.success(request, "ตั้งรหัสผ่านใหม่แล้ว กรุณาเข้าสู่ระบบ")
+        return redirect("login")
+    return page(request, "reset", "ตั้งรหัสผ่านใหม่", form=form)
 
 
 @access("signed", methods=("POST",))

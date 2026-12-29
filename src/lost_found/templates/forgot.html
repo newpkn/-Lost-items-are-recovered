@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block content %}<div class="narrow"><section class="panel stack"><div class="center"><div class="round">{% icon 'KeyRound' %}</div><h1>{{ title }}</h1>{% if not sent %}<p>กรอกอีเมลที่ใช้สมัคร ระบบจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ให้</p>{% endif %}</div>
+{% if sent %}<div class="callout ok">ถ้าอีเมลนี้มีบัญชีอยู่ ระบบได้ส่งลิงก์ให้แล้ว</div>
+{% if email_live %}<p>เปิดลิงก์ในอีเมลภายใน 5 นาที ถ้าไม่พบให้ดูในโฟลเดอร์สแปม หรือรอ 1 นาทีแล้วขอใหม่</p>
+{% else %}<div class="callout warn">โหมดทดสอบในเครื่อง จำลองลิงก์อีเมลบนหน้านี้ ไม่ได้ส่งจริง</div>{% if link %}<a class="button plain" href="{{ link }}">เปิดลิงก์ตั้งรหัสผ่านทดสอบ</a>{% endif %}{% endif %}
+<a class="button text" href="{% url 'forgot_password' %}">ขอลิงก์ใหม่</a>
+{% else %}<form method="post" class="stack">{% csrf_token %}{% include 'fields.html' %}<button class="button primary wide">ส่งลิงก์ตั้งรหัสผ่านใหม่</button></form>{% endif %}
+<div class="center fine"><a href="{% url 'login' %}">กลับไปเข้าสู่ระบบ</a></div></section></div>{% endblock %}

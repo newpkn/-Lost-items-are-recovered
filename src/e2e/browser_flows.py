@@ -118,6 +118,24 @@ class BrowserTests(Sample, StaticLiveServerTestCase):
         self.assertTrue(account.email_verified and account.phone_verified)
         self.no_problems()
 
+    def test_forgotten_password(self):
+        elsewhere, page = self.open(self.u1), self.open(width=320)
+        page.goto(reverse("login"))
+        page.get_by_role("link", name="ลืมรหัสผ่าน?").click()
+        self.fill(page, email=self.u1.email)
+        page.click(SAVE)
+        page.get_by_role("link", name="เปิดลิงก์ตั้งรหัสผ่านทดสอบ").click()
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
+        self.fill(page, password="brand-new-pass", confirm="brand-new-pass")
+        page.click(SAVE)
+        expect(page.get_by_text("ตั้งรหัสผ่านใหม่แล้ว")).to_be_visible()
+        self.fill(page, identifier=self.u1.email, password="brand-new-pass")
+        page.click(SAVE)
+        expect(page.locator(".who").first).to_be_visible()
+        elsewhere.goto(reverse("profile"))
+        expect(elsewhere.locator("h1")).to_have_text("เข้าสู่ระบบ")
+        self.no_problems()
+
     def test_lost_item_returns_to_its_owner(self):
         """The whole path, P2 to P6, with the owner, the finder and the staff in three windows."""
         owner, finder, staff = self.open(self.u1), self.open(self.u2), self.open(self.s1)
@@ -234,7 +252,7 @@ class BrowserTests(Sample, StaticLiveServerTestCase):
         self.no_problems()
 
     def test_chat_reply_appears_without_reloading(self):
-        """TC-117, the part that needs a browser."""
+        """TC-121, the part that needs a browser."""
         user, staff = self.open(self.u1), self.open(self.s2)
         user.goto(reverse("chat"))
         self.fill(user, body="ของฝากไว้ที่ไหน")
@@ -272,7 +290,7 @@ class BrowserTests(Sample, StaticLiveServerTestCase):
         approved = self.add_claim(self.u3, report, status=ClaimStatus.APPROVED)
         ChatMessage.objects.create(user=self.u1, body="ย" * 300)  # one long word
         visits = {
-            None: ["/", "/?color=ฟ้า", ("detail", found.pk), "login", "register", "staff_login", "status"],
+            None: ["/", "/?color=ฟ้า", ("detail", found.pk), "login", "register", "forgot_password", "staff_login", "status"],
             self.u1: ["own", "new", "/posts/new/?type=found", ("edit", revise.pk), "matches", "notifications", "chat",
                       "my_claims", "profile", ("detail", lost.pk), ("report_new", other.pk)],
             self.u3: [("submit", found.pk), ("ticket", approved.pk)],

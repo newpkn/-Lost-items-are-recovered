@@ -108,6 +108,16 @@ class RegisterForm(forms.Form):
         return obj
 
 
+class ForgotForm(forms.Form):
+    email = forms.EmailField(label="อีเมลที่ใช้สมัคร", max_length=254,
+                             widget=forms.EmailInput(attrs={"autocomplete": "email"}))
+
+
+class ResetForm(RegisterForm):
+    """The same password rules as signing up (BR-1.5)."""
+    first_name = last_name = email = phone_number = None
+
+
 class StaffForm(RegisterForm):
     model = Staff
     return_point = required_text("จุดรับคืน")

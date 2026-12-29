@@ -16,12 +16,22 @@ log = logging.getLogger("django.server")
 
 
 def send_link(address, link):
+    return send_email(address, "ยืนยันอีเมล",
+                      f"กดลิงก์นี้เพื่อยืนยันอีเมลของคุณ ลิงก์ใช้ได้ 5 นาที\n\n{link}\n\n"
+                      "ถ้าคุณไม่ได้สมัครสมาชิก ไม่ต้องทำอะไร")
+
+
+def send_reset_link(address, link):
+    return send_email(address, "ตั้งรหัสผ่านใหม่",
+                      f"กดลิงก์นี้เพื่อตั้งรหัสผ่านใหม่ ลิงก์ใช้ได้ 5 นาทีและใช้ได้ครั้งเดียว\n\n{link}\n\n"
+                      "ถ้าคุณไม่ได้ขอ ไม่ต้องทำอะไร รหัสผ่านเดิมยังใช้ได้ และอย่าส่งลิงก์นี้ให้ผู้อื่น")
+
+
+def send_email(address, subject, text):
     try:
-        send_mail("ยืนยันอีเมล | ของหายได้คืน",
-                  f"กดลิงก์นี้เพื่อยืนยันอีเมลของคุณ ลิงก์ใช้ได้ 5 นาที\n\n{link}\n\n"
-                  "ถ้าคุณไม่ได้สมัครสมาชิก ไม่ต้องทำอะไร", None, [address])
+        send_mail(f"{subject} | ของหายได้คืน", text, None, [address])
     except (SMTPException, OSError, ValueError) as error:
-        log.warning("Verification email not sent: %s", type(error).__name__)
+        log.warning("Email not sent: %s", type(error).__name__)
         return False
     return True
 

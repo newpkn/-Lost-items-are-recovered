@@ -20,7 +20,11 @@ def identity(request):
             pk=uid, email_verified=True, phone_verified=True
         ).first() if uid else None
         request.staff = Staff.objects.filter(pk=sid, is_active=True).first() if sid else None
-        if (uid and not request.member) or (sid and not request.staff):
+        person = request.member or request.staff
+        # Sign-in stores the mark, so a new password signs every other device out.
+        changed = person and request.session.get("auth", "") not in ("", person.password_mark("session"))
+        if (uid and not request.member) or (sid and not request.staff) or changed:
+            request.member = request.staff = None
             request.session.flush()
     return request.member, request.staff
 

@@ -14,7 +14,7 @@ from urllib.parse import parse_qs
 
 from PIL import Image
 from django.contrib.sessions.backends.file import SessionStore
-from django.core import mail
+from django.core import mail, signing
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connections
@@ -422,6 +422,93 @@ class WebTests(TestCase):
             self.assertIn(b"RuntimeError", result.content)
             for secret in secrets:
                 self.assertNotIn(secret.encode(), result.content)
+
+    def ask_reset(self, email="user0@example.org", client=None):
+        result = (client or Client()).post("/password/forgot/", {"email": email})
+        self.assertContains(result, "ถ้าอีเมลนี้มีบัญชีอยู่")
+        return result
+
+    def test_forgotten_password_is_replaced_and_other_devices_are_signed_out(self):
+        self.people()
+        self.owner.set_password("old-password")
+        self.owner.save()
+        self.live()
+        old = {"identifier": self.owner.email, "password": "old-password"}
+        self.assertContains(self.visit("login"), "ลืมรหัสผ่าน?")
+        self.assertNotContains(self.visit("staff_login"), "ลืมรหัสผ่าน?")
+        phone, thief = Client(), Client()
+        self.assertEqual(phone.post("/login/", old).status_code, 302)
+        for n in range(8):
+            thief.post("/login/", old | {"password": "wrong"})
+
+        self.ask_reset()
+        self.assertEqual(mail.outbox[0].to, [self.owner.email])
+        link = self.emailed_link()
+        new = {"password": "new-password", "confirm": "new-password"}
+        self.assertEqual(Client(enforce_csrf_checks=True).post(link, new).status_code, 403)
+        for bad in (new | {"confirm": "other"}, {"password": "short", "confirm": "short"}, {}):
+            self.assertEqual(self.client.post(link, bad).status_code, 200)
+        self.assertEqual(phone.get("/profile/").status_code, 200)  # nothing changed yet
+        self.assertRedirects(self.client.post(link, new), "/login/")
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.check_password("new-password"))
+
+        self.assertRedirects(phone.get("/profile/"), "/login/?next=%2Fprofile%2F")
+        for method in (self.client.get, self.client.post):  # a link works once
+            self.assertContains(method(link, new | {"password": "again-again", "confirm": "again-again"}), "ถูกใช้ไปแล้ว")
+        self.assertEqual(Client().post("/login/", old).status_code, 200)
+        # The new password also ends the wait after too many wrong ones.
+        self.assertEqual(self.client.post("/login/", old | {"password": "new-password"}).status_code, 302)
+
+    def test_reset_link_expires_and_cannot_be_forged(self):
+        self.people()
+        self.live()
+        self.ask_reset()
+        link = self.emailed_link()
+        new = {"password": "new-password", "confirm": "new-password"}
+        self.ask_reset("user1@example.org")
+        other = self.emailed_link()
+        verify = signing.dumps([self.owner.pk, self.owner.email, "x"], salt="verify-email")
+        for bad in (link[:-3] + "x/", "/password/reset/nonsense/", f"/password/reset/{verify}/"):
+            self.assertContains(self.client.post(bad, new), "ลิงก์ไม่ถูกต้อง")
+        with mock.patch("time.time", return_value=time() + 302):
+            self.assertContains(self.client.post(link, new), "ลิงก์ไม่ถูกต้อง")
+        self.send(other, **new)  # each link only changes its own account
+        self.owner.refresh_from_db()
+        self.finder.refresh_from_db()
+        self.assertFalse(self.owner.check_password("new-password"))
+        self.assertTrue(self.finder.check_password("new-password"))
+
+    def test_asking_for_a_reset_reveals_nothing_and_is_limited(self):
+        self.people()
+        self.live()
+        page = [self.ask_reset(email).content for email in (self.owner.email, "nobody@example.org", self.admin.email)]
+        self.assertEqual(page[0], page[1])
+        self.assertEqual(page[0], page[2])  # staff accounts have no reset by email
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(self.ask_reset().content, page[0])  # within a minute: nothing more is sent
+        self.assertEqual(len(mail.outbox), 1)
+        for n in range(6):
+            cache.delete(f"reset-wait:{self.owner.pk}")
+            self.ask_reset()
+        self.assertEqual(len(mail.outbox), 5)
+        with mock.patch.object(delivery, "send_mail", side_effect=OSError), self.assertLogs("django.server") as logs:
+            self.ask_reset(self.finder.email)
+        self.assertNotIn(self.finder.email, "".join(logs.output))
+        for n in range(30):
+            last = Client().post("/password/forgot/", {"email": "nobody@example.org"})
+        self.assertContains(last, "ขอลิงก์ครบจำนวนแล้ว")
+
+    def test_reset_link_is_shown_only_in_local_test_mode(self):
+        self.people()
+        shown = self.ask_reset()
+        self.assertContains(shown, "โหมดทดสอบในเครื่อง")
+        self.assertContains(self.client.get(shown.context["link"]), "บันทึกรหัสผ่านใหม่")
+        with self.settings(LOCAL_VERIFICATION=False):
+            refused = self.client.post("/password/forgot/", {"email": self.owner.email})
+        self.assertContains(refused, "ยังไม่ได้ตั้งค่าบริการส่งอีเมล")
+        self.as_user(self.owner)
+        self.assertRedirects(self.client.get("/password/forgot/"), "/profile/")
 
     def test_wrong_codes_count_even_with_an_old_session(self):
         self.send("/register/", **self.details)
