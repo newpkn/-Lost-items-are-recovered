@@ -27,7 +27,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     # Django itself serves static files only while DEBUG is on.
     "whitenoise.middleware.WhiteNoiseMiddleware",
-    "django.contrib.sessions.middleware.SessionMiddleware",
+    "lost_found.access.TwoSignIns",
     # Before anything reads the body; after the session, which the error page needs.
     "config.public.limit_body",
     "django.middleware.common.CommonMiddleware",

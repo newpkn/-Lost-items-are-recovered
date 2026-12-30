@@ -1,9 +1,10 @@
 {% extends "base.html" %}{% block content %}
-<a class="back" href="/">{% icon 'ArrowLeft' %} กลับไปค้นหา</a>
+<a class="back" href="{% if staff %}{% url 'own' %}{% else %}/{% endif %}">{% icon 'ArrowLeft' %} {% if staff %}ประกาศที่ลงแทน{% else %}กลับไปค้นหา{% endif %}</a>
 <div class="split detail"><section class="panel picture">{% include 'art.html' %}</section>
 <section class="panel stack"><div><small>{{ post|ref }} · {{ post.post_type }}</small><h1>{{ post.item_name }}</h1></div>
 {% include "post_facts.html" %}
 {% if own %}<a class="button primary" href="{% url 'own' %}">ดูประกาศของฉัน</a>
+{% if post.post_type == 'ของหาย' %}<form method="post" action="{% url 'self_found' post.pk %}" data-confirm="ยืนยันว่าเจอของเองแล้วและปิดประกาศนี้หรือไม่ ปิดแล้วเปิดใหม่ไม่ได้">{% csrf_token %}<button class="button plain wide">{% icon "PackageCheck" %}เจอของเองแล้ว</button></form>{% endif %}
 {% elif post.post_type == 'เก็บของได้' %}<div class="callout ok">{% icon 'MapPin' %}รับฝากแล้วที่ {{ post.return_point }}</div>
 {% if not staff %}<a class="button primary" href="{% url 'submit' post.pk %}">{% icon 'HandHeart' %}ขอรับคืน</a>{% endif %}
 {% elif not staff or level <= 2 %}<a class="button primary" href="{% url 'report_new' post.pk %}">{% icon "MapPinCheck" %}{% if staff %}บันทึกแจ้งพบแทน{% else %}แจ้งว่าพบของ{% endif %}</a>{% endif %}

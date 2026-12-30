@@ -5,6 +5,7 @@ from . import accounts as a, chat as h, posts as p, reports as r, claims as c
 urlpatterns = [
     path("", p.home, name="home"),
     path("register/", a.register, name="register"),
+    path("register/edit/", a.register, {"edit": True}, name="register_edit"),
     path("verify/", a.verify, name="verify"),
     path("verify/<str:token>/", a.verify_email, name="verify_email"),
     path("login/", a.login, name="login"),
@@ -12,7 +13,8 @@ urlpatterns = [
     path("password/forgot/", a.forgot_password, name="forgot_password"),
     path("password/reset/<str:token>/", a.reset_password, name="reset_password"),
     path("profile/", a.profile, name="profile"),
-    path("staff/login/", a.login, {"employee": True}, name="staff_login"),
+    # Public pages do not link here; staff type the address (/admin also works).
+    path("admin/", a.login, {"employee": True}, name="staff_login"),
     path("staff/setup/", a.staff_new, {"setup": True}, name="setup"),
     path("staff/accounts/", a.staff_list, name="team"),
     path("staff/accounts/new/", a.staff_new, name="staff_new"),
@@ -21,6 +23,7 @@ urlpatterns = [
     path("posts/mine/", p.own, name="own"),
     path("posts/<int:pk>/", p.detail, name="detail"),
     path("posts/<int:pk>/edit/", p.edit, name="edit"),
+    path("posts/<int:pk>/found/", p.self_found, name="self_found"),
     path("posts/<int:pk>/picture/", p.picture, name="picture"),
     path("staff/posts/", p.reviews, name="reviews"),
     path("staff/posts/<int:pk>/", p.review, name="review"),

@@ -11,30 +11,50 @@ from .forms import ReceiptForm, ReportForm
 from .models import ChatMessage, Claim, ClaimStatus, FoundReport, Post, PostStatus, PostType, ReportStatus
 
 
-def recommendations(lost):
-    """Score all eligible found posts in SQL. Read at most three public candidates."""
-    tests = [
-        ("category_text", "หมวดหมู่ตรงกัน", 40),
-        ("color_text", "สีตรงกัน", 25),
-        ("place_text", "สถานที่ตรงกัน", 20),
-        ("event_date", "พบวันเดียวกันหรือวันถัดไป", 15),
-    ]
+TESTS = [
+    ("category_text", "หมวดหมู่ตรงกัน", 40),
+    ("color_text", "สีตรงกัน", 25),
+    ("place_text", "สถานที่ตรงกัน", 20),
+    ("event_date", "พบวันเดียวกันหรือวันถัดไป", 15),
+]
+
+
+def scored(lost):
+    """Score all eligible found posts against one lost post in SQL."""
     points = {}
-    for field, label, weight in tests:
+    for field, label, weight in TESTS:
         condition = Q(**{field: getattr(lost, field)})
         if field == "event_date":
             condition |= Q(event_date=lost.event_date + timedelta(days=1))
         points["pts_" + field] = Case(
             When(condition, then=Value(weight)), default=Value(0), output_field=IntegerField()
         )
-    candidates = Post.objects.published().filter(post_type=PostType.FOUND).annotate(
+    return Post.objects.published().filter(post_type=PostType.FOUND).annotate(
         **points
     ).annotate(score=sum(F(name) for name in points)).filter(score__gt=0).order_by("-score", "-pk")
-    matches = list(candidates[:3])
+
+
+def recommendations(lost):
+    """Read at most three public candidates."""
+    matches = list(scored(lost)[:3])
     for item in matches:
-        item.reasons = [f"{label} +{weight}" for field, label, weight in tests
+        item.reasons = [f"{label} +{weight}" for field, label, weight in TESTS
                         if getattr(item, "pts_" + field)]
     return matches
+
+
+def same_item(found, owner):
+    """The owner's open lost post for this found item, or None when nothing fits or two fit equally."""
+    ranked = []
+    for lost in Post.objects.published().filter(post_type=PostType.LOST, author_user=owner):
+        row = scored(lost).filter(pk=found.pk).first()
+        # 65 = category and colour. Nothing reaches it without the category.
+        if row and row.score >= 65:
+            ranked.append((row.score, lost.item_name == found.item_name, lost.pk, lost))
+    ranked.sort(key=lambda entry: entry[:3], reverse=True)
+    if not ranked or (len(ranked) > 1 and ranked[0][:2] == ranked[1][:2]):
+        return None
+    return ranked[0][3]
 
 
 @access("user", methods=("GET",))
@@ -80,9 +100,11 @@ def report_new(request, pk=None):
         if not request.staff:
             raise PermissionDenied
         return page(request, "report_select", "บันทึกแจ้งพบแทน", "reports", posts=choices)
-    # Only a returned post explains itself; one never published stays "not found" (TC-069).
-    if Post.objects.filter(pk=pk, post_type=PostType.LOST, post_status=PostStatus.RETURNED).exists():
-        messages.error(request, "ประกาศนี้คืนของแล้ว จึงแจ้งพบเพิ่มไม่ได้")
+    # Only a closed post explains itself; one never published stays "not found" (TC-073).
+    closed = {PostStatus.RETURNED: "คืนของแล้ว", PostStatus.SELF_FOUND: "ปิดแล้วเพราะเจ้าของเจอของเอง"}
+    status = Post.objects.filter(pk=pk, post_type=PostType.LOST).values_list("post_status", flat=True).first()
+    if status in closed:
+        messages.error(request, f"ประกาศนี้{closed[status]} จึงแจ้งพบเพิ่มไม่ได้")
         return redirect("reports" if request.staff else "home")
     post = get_object_or_404(choices, pk=pk)
     if request.member and request.member.pk == post.author_user_id:

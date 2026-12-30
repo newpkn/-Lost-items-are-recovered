@@ -2,7 +2,9 @@ from datetime import datetime, timedelta
 from functools import wraps
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import messages
+from django.contrib.sessions.middleware import SessionMiddleware
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
@@ -13,9 +15,38 @@ from django.views.decorators.http import require_http_methods
 from .models import Account, ChatMessage, Staff, Claim, FoundReport, Post, PostStatus, PostType, ReportStatus
 
 
+class TwoSignIns(SessionMiddleware):
+    """Lets one browser be signed in as a member and as staff at the same time.
+
+    Staff pages live under /admin and /staff/ and keep their own session and CSRF cookies there,
+    so signing in, signing out or running out of time on one side leaves the other alone.
+    """
+    names = (settings.SESSION_COOKIE_NAME, settings.CSRF_COOKIE_NAME)
+
+    def process_request(self, request):
+        request.staff_side = request.path_info == "/admin" or request.path_info.startswith(("/admin/", "/staff/"))
+        if request.staff_side:
+            request.urlconf = "lost_found.staff_urls"
+            for name in self.names:
+                request.COOKIES.pop(name, None)
+                if "staff_" + name in request.COOKIES:
+                    request.COOKIES[name] = request.COOKIES["staff_" + name]
+        return super().process_request(request)
+
+    def process_response(self, request, response):
+        response = super().process_response(request, response)
+        for name in self.names if request.staff_side else ():
+            if name in response.cookies:
+                cookie = response.cookies.pop(name)
+                response.cookies["staff_" + name] = cookie.value
+                response.cookies["staff_" + name].update(cookie)
+        return response
+
+
 def identity(request):
     if not hasattr(request, "member"):
-        uid, sid = request.session.get("user"), request.session.get("staff")
+        uid = None if request.staff_side else request.session.get("user")
+        sid = request.session.get("staff") if request.staff_side else None
         request.member = Account.objects.filter(
             pk=uid, email_verified=True, phone_verified=True
         ).first() if uid else None
@@ -95,7 +126,7 @@ def access(role="any", level=3, methods=("GET", "POST")):
         def wrapped(request, *args, **kwargs):
             member, staff = identity(request)
             if role != "any" and not (staff or member):
-                target = "staff_login" if role == "staff" else "login"
+                target = "staff_login" if request.staff_side else "login"
                 return redirect(reverse(target) + "?" + urlencode({"next": request.get_full_path()}))
             if role == "user" and not member:
                 raise PermissionDenied

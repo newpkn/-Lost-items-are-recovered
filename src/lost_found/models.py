@@ -116,6 +116,7 @@ class PostStatus(models.TextChoices):
     REVISE = "ขอให้แก้ไข"
     PUBLISHED = "เผยแพร่แล้ว"
     RETURNED = "คืนแล้ว"
+    SELF_FOUND = "เจอของเองแล้ว"
 
 
 class PostQuerySet(models.QuerySet):
@@ -208,6 +209,11 @@ class Post(models.Model):
                 & (~Q(post_status=PostStatus.REVISE) | present("review_note")),
                 name="post_review_complete",
             ),
+            models.CheckConstraint(
+                condition=~Q(post_status=PostStatus.SELF_FOUND)
+                | Q(post_type=PostType.LOST, author_user__isnull=False),
+                name="post_self_found_by_owner",
+            ),
         ]
 
     @transaction.atomic
@@ -218,6 +224,17 @@ class Post(models.Model):
         old = None if self._state.adding else Post.objects.select_for_update().get(pk=self.pk)
         if old and PostStatus.RETURNED in (old.post_status, self.post_status):
             raise ValidationError("ปิดประกาศเมื่อบันทึกการส่งมอบเท่านั้น")
+        if old and old.post_status == PostStatus.SELF_FOUND:
+            raise ValidationError("ประกาศนี้ปิดแล้ว")
+        closing = self.post_status == PostStatus.SELF_FOUND
+        if closing:
+            if old.post_status != PostStatus.PUBLISHED or old.post_type != PostType.LOST or not old.author_user_id:
+                raise ValidationError("แจ้งว่าเจอของเองได้เฉพาะประกาศของหายที่เผยแพร่อยู่")
+            # The report could no longer be claimed, and the item would stay at the desk.
+            # Receiving a report locks this post too, so none can slip in here.
+            if self.found_reports.filter(report_status=ReportStatus.RECEIVED).exists():
+                raise ValidationError(
+                    "เจ้าหน้าที่รับฝากของที่มีผู้แจ้งพบผ่านประกาศนี้ไว้แล้ว กรุณาติดต่อแอดมินก่อนปิดประกาศ")
         if old and (old.post_type, old.author_user_id, old.author_staff_id) != (
             self.post_type, self.author_user_id, self.author_staff_id
         ):
@@ -229,7 +246,7 @@ class Post(models.Model):
             or old.received_at != self.received_at
         ):
             require_staff(self.received_by_staff_id)
-        if self.reviewed_by_staff_id and (
+        if self.reviewed_by_staff_id and not closing and (
             not old or old.post_status != self.post_status
             or old.reviewed_by_staff_id != self.reviewed_by_staff_id
             or old.reviewed_at != self.reviewed_at
@@ -415,6 +432,9 @@ class Claim(models.Model):
             ).exists()
             if not valid:
                 raise ValidationError("ประกาศเก็บของได้ต้องรับฝากและเผยแพร่อยู่")
+            # Only for a new claim, so staff can still reject an older one.
+            if self._state.adding and self.found_post.author_user_id == self.claimant_id:
+                raise ValidationError("ขอรับคืนสิ่งของที่คุณลงประกาศเองไม่ได้")
         elif self.report_id is not None:
             valid = FoundReport.objects.select_for_update().filter(
                 pk=self.report_id, report_status=ReportStatus.RECEIVED,

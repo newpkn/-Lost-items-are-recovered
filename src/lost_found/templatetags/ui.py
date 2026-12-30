@@ -43,4 +43,4 @@ def tone(status):
         return "green"
     if status in ("ไม่ผ่าน", "ขอให้แก้ไข", "ของหาย", "ระงับ"):
         return "red"
-    return "blue" if status == "คืนแล้ว" else "yellow"
+    return "blue" if status in ("คืนแล้ว", "เจอของเองแล้ว") else "yellow"

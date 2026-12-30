@@ -21,7 +21,8 @@ from config.public import client_ip
 
 from .access import access, page
 from .delivery import send_link, send_otp, send_reset_link
-from .forms import ForgotForm, LoginForm, RegisterForm, ResetForm, StaffForm, PermissionsForm, SetupForm
+from .forms import (ForgotForm, LoginForm, RegisterForm, ResetForm, StaffForm, PermissionsForm, SetupForm,
+                    UNFINISHED)
 from .models import Account, Staff
 
 
@@ -57,16 +58,23 @@ def allowed(key, limit, seconds):
         return True
 
 
-def challenge(request, user):
+def limit_key(name, address):
+    """Count by where a message goes: signing up again makes a new account number."""
+    return f"{name}:{salted_hmac('limit', address.lower(), algorithm='sha256').hexdigest()}"
+
+
+def challenge(request, user, wait=True):
     """Start a new link and OTP, and send what is not verified yet. False if any sending failed."""
     by_email = settings.EMAIL_LIVE and not user.email_verified
     by_sms = settings.SMS_LIVE and not user.phone_verified
-    # Messages cost money and reach other people, so limit them per account and per address.
+    # Messages cost money and reach other people, so limit them per recipient and per visitor.
     problem = ""
-    if by_email or by_sms:
-        if not allowed(f"send-wait:{user.pk}", 1, 60):
+    recipients = [user.email] * by_email + [user.phone_number] * by_sms
+    if recipients:
+        rested = all([allowed(limit_key("send-wait", to), 1, 60) for to in recipients])
+        if wait and not rested:
             problem = "กรุณารออย่างน้อย 1 นาทีก่อนขอรหัสใหม่"
-        elif not (allowed(f"send-user:{user.pk}", 5, 3600)
+        elif not (all([allowed(limit_key("send-to", to), 5, 3600) for to in recipients])
                   and allowed(f"send-ip:{client_ip(request)}", 30, 3600)):
             problem = "ขอรหัสครบจำนวนแล้ว กรุณาลองใหม่ในอีก 1 ชั่วโมง"
     if problem:
@@ -103,20 +111,29 @@ def finish(request):
 
 
 @access()
-def register(request):
+def register(request, edit=False):
+    """Sign up, or go back from the verification page to correct a sign-up that is not verified yet."""
     if request.member or request.staff:
         return redirect("profile")
-    form = RegisterForm(request.POST or None)
+    old = None
+    if edit:
+        uid = request.session.get("verification", {}).get("uid")
+        old = Account.objects.filter(UNFINISHED, pk=uid).first()
+        if not old:
+            return redirect(next_url(request, "register"))
+    # The password is typed again: whoever owns the mistyped email could have reset the old one.
+    form = RegisterForm(request.POST or None, initial=old and {
+        name: getattr(old, name) for name in ("first_name", "last_name", "email", "phone_number")})
     if request.method == "POST" and form.is_valid():
         if not can_verify():
             form.add_error(None, "ยังไม่ได้ตั้งค่าบริการยืนยันอีเมลและโทรศัพท์")
         else:
-            user = form.create()
+            user = form.create(corrects=old.pk if old else None)
             request.session.cycle_key()
-            challenge(request, user)
+            challenge(request, user, wait=not old)
             return redirect(next_url(request, "verify"))
-    return page(request, "auth", "สมัครสมาชิก", "register", form=form, mode="register",
-                next_url=next_url(request, "login"))
+    return page(request, "auth", "แก้ข้อมูลการสมัคร" if edit else "สมัครสมาชิก", "register", form=form,
+                mode="edit" if edit else "register", next_url=next_url(request, "verify" if edit else "login"))
 
 
 @access()
@@ -127,7 +144,11 @@ def verify(request):
     accounts = Account.objects.all()
     if request.method == "POST":
         accounts = accounts.select_for_update()
-    user = get_object_or_404(accounts, pk=state["uid"])
+    user = accounts.filter(pk=state["uid"]).first()
+    if not user:  # Corrected or signed up again in another browser.
+        del request.session["verification"]
+        messages.error(request, "ข้อมูลการสมัครนี้ถูกแก้ไขหรือสมัครใหม่แล้ว กรุณาเข้าสู่ระบบ")
+        return redirect("login")
     # Counted outside the session: a session read before the row lock can be out of date.
     tries = "otp-tries:" + state.get("id", "")
     expired = "otp_hash" not in state or state["expires"] <= time.time() or cache.get(tries, 0) >= 5
@@ -158,7 +179,7 @@ def verify(request):
         return redirect(next_url(request, "verify"))
     return page(request, "verify", "ยืนยันตัวตน", account=user, expired=expired,
                 email_live=settings.EMAIL_LIVE, sms_live=settings.SMS_LIVE,
-                link=state.get("link", ""), otp=state.get("otp", ""))
+                link=state.get("link", ""), otp=state.get("otp", ""), edit_url=next_url(request, "register_edit"))
 
 
 @access()
@@ -169,10 +190,14 @@ def verify_email(request, token):
     except signing.BadSignature:
         return page(request, "verify_email", "ยืนยันอีเมล", bad=True)
     accounts = Account.objects.filter(pk=uid, email=email)
+    if request.method == "POST":
+        accounts = accounts.select_for_update()
+    user = accounts.first()
+    if not user:  # The sign-up was corrected after this link was sent.
+        return page(request, "verify_email", "ยืนยันอีเมล", bad=True)
     if request.method == "GET":
         # Mail scanners open links by themselves, so only the button verifies.
-        return page(request, "verify_email", "ยืนยันอีเมล", account=get_object_or_404(accounts))
-    user = get_object_or_404(accounts.select_for_update())
+        return page(request, "verify_email", "ยืนยันอีเมล", account=user)
     user.email_verified = True
     user.save(update_fields=["email_verified"])
     here = request.session.get("verification", {}).get("uid") == user.pk
@@ -242,7 +267,8 @@ def forgot_password(request):
         else:
             user = Account.objects.filter(email=form.cleaned_data["email"]).first()
             # Being over an account's limit stays silent: saying so would reveal the account.
-            if user and allowed(f"reset-wait:{user.pk}", 1, 60) and allowed(f"reset-user:{user.pk}", 5, 3600):
+            if user and allowed(limit_key("reset-wait", user.email), 1, 60) and allowed(
+                    limit_key("reset-to", user.email), 5, 3600):
                 token = signing.dumps([user.pk, user.password_mark(RESET_SALT)], salt=RESET_SALT)
                 path = reverse("reset_password", args=[token])
                 if settings.EMAIL_LIVE:
@@ -279,11 +305,12 @@ def reset_password(request, token):
     return page(request, "reset", "ตั้งรหัสผ่านใหม่", form=form)
 
 
-@access("signed", methods=("POST",))
-def logout(request):
+# Not only for the signed in: a session may have ended while the page was open.
+@access(methods=("POST",))
+def logout(request, employee=False):
     request.session.flush()
     messages.success(request, "ออกจากระบบแล้ว")
-    return redirect("home")
+    return redirect("staff_login" if employee else "home")  # UC1.6
 
 
 @access("signed", methods=("GET",))
@@ -327,6 +354,9 @@ def staff_edit(request, pk):
     employees = Staff.objects.order_by("pk")
     if request.method == "POST":
         list(employees.select_for_update().values_list("pk", flat=True))
+        # Another admin may have changed this one's rights while the rows were locked (BR-1.13).
+        if not employees.filter(pk=request.staff.pk, permission_level=1, is_active=True).exists():
+            raise PermissionDenied
     target = get_object_or_404(employees, pk=pk)
     form = PermissionsForm(request.POST or None, instance=target)
     if request.method == "POST" and form.is_valid():

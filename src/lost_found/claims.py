@@ -1,3 +1,4 @@
+import re
 from itertools import groupby
 
 from django.contrib import messages
@@ -9,6 +10,7 @@ from django.utils import timezone
 from .access import access, lock_submitter, page
 from .forms import ClaimForm, DeliveryForm, store_photo
 from .models import Claim, ClaimStatus, FoundReport, Handover, Post, PostStatus, PostType, ReportStatus
+from .reports import same_item
 
 
 def claims():
@@ -37,6 +39,9 @@ def submit(request, pk, direct=False):
     else:
         post = get_object_or_404(Post.objects.published(), pk=pk, post_type=PostType.FOUND)
         target = {"found_post": post}
+    if post.author_user_id == request.member.pk and not direct:
+        messages.error(request, "ขอรับคืนสิ่งของที่คุณลงประกาศเองไม่ได้")
+        return redirect("detail", post.pk)
     if request.method == "POST":
         lock_submitter(request)  # a second click waits here, then finds the first claim
     others = Claim.objects.filter(**target)
@@ -95,43 +100,48 @@ def inspect(request, pk):
     assigned = others.filter(claim_status=ClaimStatus.APPROVED).exists()
     if request.method == "POST":
         action = request.POST.get("action")
-        note = request.POST.get("inspection_note", "").strip()
-        if not note:
-            raise ValidationError("กรอกผลตรวจหลักฐานก่อนบันทึก")
-        if not claim.inspected_at or note != claim.inspection_note:
-            claim.inspected_by_staff, claim.inspected_at = request.staff, timezone.now()
-            claim.inspection_note = note[:3000]
-        if action in ("approve", "reject"):
-            if request.staff.permission_level != 1:
-                raise PermissionDenied
-            if assigned and action == "approve":
-                raise ValidationError("อนุมัติคำขออื่นสำหรับชิ้นนี้แล้ว")
-            reason = request.POST.get("decision_note", "").strip()
-            if not reason:
-                raise ValidationError("กรอกเหตุผลประกอบการพิจารณา")
-            claim.claim_status = ClaimStatus.APPROVED if action == "approve" else ClaimStatus.REJECTED
-            claim.decided_at, claim.decided_by_staff = timezone.now(), request.staff
-            claim.decision_note = reason[:3000]
-        elif action != "hold":
+        deciding = action in ("approve", "reject")
+        if action != "hold" and not (deciding and request.staff.permission_level == 1):
             raise PermissionDenied
-        claim.save()
-        messages.success(request, f"บันทึกคำขอ C{claim.pk:03d} · {claim.claim_status}")
-        return redirect("queue")
-    return page(request, "inspect", "ตรวจสอบความเป็นเจ้าของ", "queue",
-                claim=claim, post=item(claim), others=others, assigned=assigned)
+        note = request.POST.get("inspection_note", "").strip()[:3000]
+        reason = request.POST.get("decision_note", "").strip()[:3000]
+        if not note:
+            problem = "กรอกผลตรวจหลักฐานก่อนบันทึก"
+        elif assigned and action == "approve":
+            problem = "อนุมัติคำขออื่นสำหรับชิ้นนี้แล้ว"
+        elif deciding and not reason:
+            problem = "กรอกเหตุผลประกอบการพิจารณา"
+        else:
+            if not claim.inspected_at or note != claim.inspection_note:
+                claim.inspected_by_staff, claim.inspected_at = request.staff, timezone.now()
+                claim.inspection_note = note
+            if deciding:
+                claim.claim_status = ClaimStatus.APPROVED if action == "approve" else ClaimStatus.REJECTED
+                claim.decided_at, claim.decided_by_staff = timezone.now(), request.staff
+                claim.decision_note = reason
+            claim.save()
+            messages.success(request, f"บันทึกคำขอ C{claim.pk:03d} · {claim.claim_status}")
+            return redirect("queue")
+        messages.error(request, problem)  # Shown on the same page, so nothing typed is lost.
+    else:
+        note, reason = claim.inspection_note or "", ""
+    return page(request, "inspect", "ตรวจสอบความเป็นเจ้าของ", "queue", claim=claim, post=item(claim),
+                others=others, assigned=assigned, note=note, reason=reason)
 
 
 def search(rows, text, history=False):
     if not text:
         return rows
-    number = text.lstrip("CH")
-    if not number.isascii() or not number.isdecimal() or len(number) > 10:
+    match = re.fullmatch("([CH]?)([0-9]{1,10})", text)
+    # Items still waiting have no handover number yet.
+    if not match or (match[1] == "H" and not history):
         return rows.none()
-    if not history or text.startswith("C"):
-        return rows.filter(claim_id=int(number))
-    if text.startswith("H"):
-        return rows.filter(pk=int(number))
-    return rows.filter(Q(pk=int(number)) | Q(claim_id=int(number)))
+    number = int(match[2])
+    if match[1] == "H":
+        return rows.filter(pk=number)
+    if match[1] == "C" or not history:
+        return rows.filter(claim_id=number)
+    return rows.filter(Q(pk=number) | Q(claim_id=number))
 
 
 @access("staff", 2, methods=("GET",))
@@ -153,6 +163,7 @@ def deliver(request, pk):
     form = DeliveryForm(claim, request.POST or None, initial={
         "return_point": (claim.report or claim.found_post).return_point,
         "handed_at": timezone.localtime(),
+        "lost_post": claim.found_post and same_item(claim.found_post, claim.claimant),
     })
     if request.method == "POST" and form.is_valid():
         row = Handover.objects.create(

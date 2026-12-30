@@ -15,7 +15,7 @@ from django.utils import timezone
 from playwright.sync_api import expect, sync_playwright
 
 from lost_found.models import Account, ChatMessage, Claim, ClaimStatus, Handover, Post, PostStatus, Staff
-from lost_found.test_cases import DESK, FOUND, PASSWORD, Sample, picture_bytes
+from lost_found.test_cases import DESK, FOUND, LOST, PASSWORD, Sample, address, picture_bytes
 
 BROWSER = os.environ.get("BROWSER", "chromium")
 RESULTS = Path("/results")
@@ -49,9 +49,9 @@ class BrowserTests(Sample, StaticLiveServerTestCase):
             page.context.close()
 
     # ---- Helpers ----
-    def open(self, person=None, width=1280):
-        """A separate browser window, signed in through the login form."""
-        context = self.browser.new_context(
+    def open(self, person=None, width=1280, beside=None):
+        """A separate browser, or a new tab beside another page, signed in through the login form."""
+        context = beside.context if beside else self.browser.new_context(
             base_url=self.live_server_url, locale="th-TH", timezone_id="Asia/Bangkok",
             viewport={"width": width, "height": 800})
         page = context.new_page()
@@ -116,6 +116,60 @@ class BrowserTests(Sample, StaticLiveServerTestCase):
         expect(page.locator(".who").first).to_be_visible()
         account = Account.objects.get(email="new@example.org")
         self.assertTrue(account.email_verified and account.phone_verified)
+        self.no_problems()
+
+    def test_correcting_a_mistyped_sign_up(self):
+        page = self.open(width=320)
+        page.goto(reverse("register"))
+        self.fill(page, **self.registration(email="nwe@example.org"))
+        page.click(SAVE)
+        page.get_by_role("link", name="แก้ข้อมูลการสมัคร").click()
+        expect(page.locator("h1")).to_have_text("แก้ข้อมูลการสมัคร")
+        expect(page.locator("[name=email]")).to_have_value("nwe@example.org")
+        expect(page.locator("[name=password]")).to_have_value("")
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
+        self.fill(page, email="new@example.org", password=PASSWORD, confirm=PASSWORD)
+        page.click(SAVE)
+        expect(page.locator("h1")).to_have_text("ยืนยันตัวตน")
+        expect(page.get_by_text("new@example.org")).to_be_visible()
+        self.assertFalse(Account.objects.filter(email="nwe@example.org").exists())
+        self.no_problems()
+
+    def test_owner_closes_a_lost_post(self):
+        post = self.p001()
+        page = self.open(self.u1, width=320)
+        page.goto(reverse("detail", args=[post.pk]))
+        button = page.get_by_role("button", name="เจอของเองแล้ว")
+        with self.dialog(page, accept=False):
+            button.click()
+        post.refresh_from_db()
+        self.assertEqual(post.post_status, PostStatus.PUBLISHED)
+        with self.dialog(page):
+            button.click()
+        expect(page.locator(".pill", has_text="เจอของเองแล้ว")).to_be_visible()
+        expect(page.get_by_role("button", name="เจอของเองแล้ว")).to_have_count(0)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
+        self.no_problems()
+
+    def test_member_and_staff_in_one_browser(self):
+        post = self.p001(status=PostStatus.PENDING)
+        member = self.open(self.u1)
+        staff = self.open(self.s1, beside=member)
+        staff.goto(reverse("review", args=[post.pk]))
+        with self.dialog(staff):
+            staff.get_by_role("button", name="อนุมัติและเผยแพร่").click()
+        expect(staff.get_by_text("บันทึกประกาศ")).to_be_visible()
+        member.goto(reverse("own"))
+        expect(member.locator(".who")).to_contain_text(self.u1.first_name)
+        expect(member.locator(".pill", has_text="เผยแพร่แล้ว")).to_be_visible()
+        staff.locator("#navigation").get_by_role("link", name="ลงแทน").click()
+        expect(staff.locator("h1")).to_have_text("ประกาศที่ลงแทน")
+        staff.locator(".who").click()
+        with self.dialog(staff):
+            staff.get_by_role("button", name="ออกจากระบบ").click()
+        expect(staff.locator("h1")).to_have_text("เข้าสู่ระบบเจ้าหน้าที่")
+        member.reload()
+        expect(member.locator(".who")).to_contain_text(self.u1.first_name)
         self.no_problems()
 
     def test_forgotten_password(self):
@@ -192,8 +246,9 @@ class BrowserTests(Sample, StaticLiveServerTestCase):
         self.assertEqual(self.status(claim), ClaimStatus.APPROVED)
 
         staff.goto(reverse("deliver", args=[claim.pk]))
-        self.fill(staff, return_point=DESK, handed_at=timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
-                  lost_post=str(lost.pk))
+        # The owner's matching lost post is already chosen, so both posts close.
+        expect(staff.locator("[name=lost_post]")).to_have_value(str(lost.pk))
+        self.fill(staff, return_point=DESK, handed_at=timezone.localtime().strftime("%Y-%m-%dT%H:%M"))
         staff.check("[name=identity]")
         staff.check("[name=delivered]")
         with self.dialog(staff):
@@ -204,6 +259,41 @@ class BrowserTests(Sample, StaticLiveServerTestCase):
 
         owner.goto("/")
         expect(owner.locator(".tile")).to_have_count(0)
+        self.no_problems()
+
+    def test_staff_never_approves_unseen_changes_or_loses_typing(self):
+        post = self.add_post(LOST, self.u1, status=PostStatus.PENDING)
+        claim = self.add_claim(self.u1, self.p014())
+        owner, staff = self.open(self.u1), self.open(self.s1)
+        staff.goto(reverse("review", args=[post.pk]))
+        owner.goto(reverse("edit", args=[post.pk]))
+        self.fill(owner, public_detail="ข้อความใหม่")
+        owner.click(SAVE)
+        expect(owner.get_by_text("ส่งประกาศให้เจ้าหน้าที่ตรวจแล้ว")).to_be_visible()
+        approve = staff.get_by_role("button", name="อนุมัติและเผยแพร่")
+        with self.dialog(staff):
+            approve.click()
+        expect(staff.get_by_text("แก้ไขประกาศนี้ระหว่างที่คุณเปิดดู")).to_be_visible()
+        expect(staff.get_by_text("ข้อความใหม่")).to_be_visible()
+        with self.dialog(staff):
+            approve.click()
+        expect(staff.get_by_text("เผยแพร่แล้ว")).to_be_visible()
+
+        staff.goto(reverse("inspect", args=[claim.pk]))
+        self.fill(staff, inspection_note="เทียบกับของจริงแล้ว")
+        with self.dialog(staff):
+            staff.get_by_role("button", name="อนุมัติคำขอ").click()
+        expect(staff.get_by_text("กรอกเหตุผลประกอบการพิจารณา")).to_be_visible()
+        expect(staff.locator("[name=inspection_note]")).to_have_value("เทียบกับของจริงแล้ว")
+        self.no_problems()
+
+    def test_signing_out_after_the_session_ended(self):
+        page = self.open(self.u1)
+        page.goto(reverse("profile"))
+        page.context.clear_cookies(name="sessionid")
+        with self.dialog(page):
+            page.get_by_role("button", name="ออกจากระบบ").click()
+        expect(page.locator("#search")).to_be_visible()
         self.no_problems()
 
     def test_double_click_saves_once_and_back_works(self):
@@ -252,7 +342,7 @@ class BrowserTests(Sample, StaticLiveServerTestCase):
         self.no_problems()
 
     def test_chat_reply_appears_without_reloading(self):
-        """TC-121, the part that needs a browser."""
+        """TC-125, the part that needs a browser."""
         user, staff = self.open(self.u1), self.open(self.s2)
         user.goto(reverse("chat"))
         self.fill(user, body="ของฝากไว้ที่ไหน")
@@ -302,7 +392,7 @@ class BrowserTests(Sample, StaticLiveServerTestCase):
             page = self.open(person)
             for name in names:
                 name, *args = name if isinstance(name, tuple) else (name,)
-                path = name if name.startswith("/") else reverse(name, args=args)
+                path = name if name.startswith("/") else address(person, name, *args)
                 page.set_viewport_size({"width": 1280, "height": 800})
                 self.assertEqual(page.goto(path).status, 200, path)
                 for width in (1280, 320):
@@ -313,7 +403,7 @@ class BrowserTests(Sample, StaticLiveServerTestCase):
         self.no_problems()
 
     def test_error_page_and_access(self):
-        page = self.open(self.u1)
+        page = self.open(self.s3)
         page.goto("/nothing-here/")
         expect(page.locator("h1")).to_have_text("ไม่พบหน้านี้")
         page.goto(reverse("reviews"))

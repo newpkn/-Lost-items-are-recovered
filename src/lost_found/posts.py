@@ -8,6 +8,7 @@ from django.db.models import Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 from .access import access, lock_submitter, page
 from .forms import PostForm, ReceiptForm, store_photo
@@ -104,12 +105,32 @@ def edit(request, pk=None):
     return page(request, "edit", title, "own", form=form, post=post, editing=bool(pk))
 
 
+@access("user")
+def self_found(request, pk):
+    """The owner found the lost item without the website and closes the post."""
+    if request.method == "POST":
+        post = get_object_or_404(owned(request).select_for_update(), pk=pk, post_type=PostType.LOST)
+        if post.post_status == PostStatus.SELF_FOUND:
+            messages.info(request, "ปิดประกาศนี้แล้ว")
+        else:
+            post.post_status = PostStatus.SELF_FOUND
+            post.save()
+            messages.success(request, f"ปิดประกาศ P{post.pk:03d} แล้ว ดีใจด้วยที่เจอของ")
+    return redirect("own")
+
+
 @access("staff", 2, methods=("GET",))
 def reviews(request):
     queue = Post.objects.filter(post_status=PostStatus.PENDING).order_by("pk")
     waiting = queue.filter(post_type=PostType.FOUND, received_at__isnull=True)
     ready = queue.exclude(pk__in=waiting)
     return page(request, "reviews", "ตรวจประกาศ", "reviews", waiting=waiting, ready=ready)
+
+
+def content_mark(post):
+    """Changes whenever the author changes the post."""
+    fields = [name for name in PostForm.Meta.fields if name != "picture"] + ["image_path"]
+    return salted_hmac("review", repr([str(getattr(post, name)) for name in fields]), algorithm="sha256").hexdigest()
 
 
 @access("staff", 2)
@@ -119,6 +140,10 @@ def review(request, pk):
         source = source.select_for_update()
     post = get_object_or_404(source, pk=pk)
     action = request.POST.get("action") if request.method == "POST" else None
+    seen = content_mark(post)
+    # The author may edit while a reviewer has the page open: never accept unseen content (BR-2.9).
+    if action in ("approve", "receive") and request.POST.get("seen", seen) != seen:
+        raise ValidationError("ผู้ลงประกาศแก้ไขประกาศนี้ระหว่างที่คุณเปิดดู กรุณาตรวจข้อมูลล่าสุดอีกครั้ง")
     receipt_form = None
     if post.post_type == PostType.FOUND and not post.received_at:
         receipt_form = ReceiptForm(
@@ -153,7 +178,7 @@ def review(request, pk):
         messages.success(request, f"บันทึกประกาศ P{post.pk:03d} · {post.post_status}")
         return redirect("reviews")
     return page(request, "review", "ตรวจและอนุมัติประกาศ", "reviews", post=post,
-                receipt_form=receipt_form)
+                receipt_form=receipt_form, seen=seen)
 
 
 @access(methods=("GET",))

@@ -10,4 +10,5 @@
 <button class="button primary" name="confirm" value="otp">ยืนยันเบอร์โทรศัพท์</button>{% endif %}
 {% if expired %}<div class="callout bad">ลิงก์หรือรหัสหมดอายุแล้ว</div>{% endif %}
 <button class="button text" name="resend" formnovalidate>ขอรหัสใหม่</button>
-</form></section></div>{% endblock %}
+</form>
+<hr><div class="center fine">อีเมลหรือเบอร์ไม่ถูกต้อง? <a href="{{ edit_url }}">แก้ข้อมูลการสมัคร</a></div></section></div>{% endblock %}

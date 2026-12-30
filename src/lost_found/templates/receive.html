@@ -6,4 +6,5 @@
 <div class="facts"><div>ผู้รับฝาก<strong>{{ staff.first_name }} {{ staff.last_name }}</strong></div></div>
 {% include "field.html" with field=receipt_form.confirmed %}
 <div class="callout">{% icon "Bell" %}เมื่อยืนยันแล้ว ผู้ลงประกาศ {{ post|ref }} จะได้รับแจ้งจุดรับคืน</div>
-<button class="button primary">ยืนยันรับฝากและแจ้งผู้ทำของหาย</button></form>{% else %}<div class="callout">{{ report.return_point }} · {{ report.received_at|thai }}{% if report.received_by_staff %} · ผู้รับฝาก {{ report.received_by_staff.first_name }} {{ report.received_by_staff.last_name }}{% endif %} · ประกาศ{{ post.post_status }}</div>{% endif %}</section></div>{% endblock %}
+<button class="button primary">ยืนยันรับฝากและแจ้งผู้ทำของหาย</button></form>{% elif receipt_form %}<div class="callout warn">ประกาศ{{ post.post_status }} จึงรับฝากผ่านรายการนี้ไม่ได้ ถ้ามีผู้นำของมาฝาก ให้ลงประกาศเก็บของได้แทน</div>
+{% else %}<div class="callout">{{ report.return_point }} · {{ report.received_at|thai }}{% if report.received_by_staff %} · ผู้รับฝาก {{ report.received_by_staff.first_name }} {{ report.received_by_staff.last_name }}{% endif %} · ประกาศ{{ post.post_status }}</div>{% endif %}</section></div>{% endblock %}

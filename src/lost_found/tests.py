@@ -32,6 +32,7 @@ class RecoveryDataTests(TestCase):
 
         cls.owner = login(Account, 1, email_verified=True, phone_verified=True)
         cls.finder = login(Account, 2, email_verified=True, phone_verified=True)
+        cls.other = login(Account, 6, email_verified=True, phone_verified=True)
         cls.admin = login(Staff, 3, permission_level=1, return_point=cls.point)
         cls.officer = login(Staff, 4, permission_level=2, return_point=cls.point)
         cls.poster = login(Staff, 5, permission_level=3, return_point=cls.point)
@@ -213,8 +214,10 @@ class RecoveryDataTests(TestCase):
 
     def test_p5_two_claimants_but_one_approval_per_post(self):
         found = self.post(PostType.FOUND)
+        with self.assertRaises(ValidationError):  # nobody claims the item they posted as found
+            self.claim(found_post=found, claimant=self.finder)
         first = self.claim(found_post=found)
-        second = self.claim(found_post=found, claimant=self.finder)
+        second = self.claim(found_post=found, claimant=self.other)
         self.approve(first)
         with self.mysql_rejects(1062):
             self.approve(second)

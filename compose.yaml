@@ -3,6 +3,8 @@ name: lost-and-found-web-app
 services:
   db:
     image: mysql:8.4
+    # Comes back with Docker, unless someone ran `docker compose stop`.
+    restart: unless-stopped
     ports:
       - "127.0.0.1:3307:3306"
     environment:
@@ -25,6 +27,7 @@ services:
 
   web:
     build: .
+    restart: unless-stopped
     # Public: a real server. One process with threads, so the login and OTP counters are shared.
     command:
       - sh

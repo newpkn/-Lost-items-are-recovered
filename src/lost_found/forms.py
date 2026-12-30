@@ -7,6 +7,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db.models import Q
 from django.utils import timezone
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -62,9 +63,16 @@ def clean_photo(upload):
                 result = io.BytesIO()
                 pixels.save(result, "JPEG", quality=88)
                 return ContentFile(result.getvalue())
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError,
-            Image.DecompressionBombWarning) as exc:
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError,
+            Image.DecompressionBombWarning) as exc:  # Pillow reports some damaged PNGs as SyntaxError.
         raise ValidationError("อ่านภาพไม่ได้ กรุณาใช้ไฟล์ JPG หรือ PNG ที่สมบูรณ์") from exc
+
+
+def check_year(value):
+    """Catch a mistyped year. Year 1 cannot even be converted to UTC for saving."""
+    if value.year < 2000:
+        raise ValidationError("ตรวจสอบปีอีกครั้ง")
+    return value
 
 
 def store_photo(file, directory):
@@ -76,6 +84,10 @@ class LoginForm(forms.Form):
                                  widget=forms.TextInput(attrs={"autocomplete": "username"}))
     password = forms.CharField(label="รหัสผ่าน", strip=False, max_length=128,
                                widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+
+
+# Nobody can sign in to such an account, so it has no data and holds no address (BR-1.4).
+UNFINISHED = Q(email_verified=False) | Q(phone_verified=False)
 
 
 class RegisterForm(forms.Form):
@@ -94,18 +106,38 @@ class RegisterForm(forms.Form):
         data = super().clean()
         if data.get("password") != data.get("confirm"):
             self.add_error("confirm", "รหัสผ่านทั้งสองช่องไม่ตรงกัน")
+        taken = self.model.objects
+        if self.model is Account:
+            taken = taken.exclude(UNFINISHED)
         for field in ("email", "phone_number"):
-            if data.get(field) and self.model.objects.filter(**{field: data[field]}).exists():
+            if data.get(field) and taken.filter(**{field: data[field]}).exists():
                 self.add_error(field, "ข้อมูลนี้มีบัญชีอยู่แล้ว")
         return data
 
-    def create(self, **extra):
+    def create(self, corrects=None, **extra):
         obj = self.model(**{k: self.cleaned_data[k] for k in (
             "first_name", "last_name", "email", "phone_number"
         )}, **extra)
         obj.set_password(self.cleaned_data["password"])
+        if self.model is Account:
+            self.replace_unfinished(obj, corrects)
         obj.save()
         return obj
+
+    @staticmethod
+    def replace_unfinished(obj, corrects):
+        """Remove the sign-up being corrected and any other unfinished one with these addresses.
+
+        The new row gets a new number, so every link and OTP sent for an old row stops working.
+        """
+        old = list(Account.objects.select_for_update().filter(
+            UNFINISHED, Q(pk=corrects) | Q(email=obj.email) | Q(phone_number=obj.phone_number)))
+        for row in old:
+            if row.pk == corrects:
+                # Compared in Python: MySQL also matches look-alike letters.
+                obj.email_verified = row.email_verified and row.email == obj.email
+                obj.phone_verified = row.phone_verified and row.phone_number == obj.phone_number
+        Account.objects.filter(pk__in=[row.pk for row in old]).delete()
 
 
 class ForgotForm(forms.Form):
@@ -183,7 +215,7 @@ class PostForm(forms.ModelForm):
         value = self.cleaned_data["event_date"]
         if value > timezone.localdate():
             raise ValidationError("วันที่ต้องไม่เกินวันนี้")
-        return value
+        return check_year(value)
 
     def clean_picture(self):
         return clean_photo(self.cleaned_data.get("picture"))
@@ -222,7 +254,7 @@ class ReportForm(forms.Form):
         stamp = self.cleaned_data["found_at"]
         if stamp > timezone.now():
             raise ValidationError("เวลาที่พบต้องไม่อยู่ในอนาคต")
-        return stamp
+        return check_year(stamp)
 
 
 class ReceiptForm(forms.Form):
@@ -273,7 +305,7 @@ class ClaimForm(forms.Form):
 
     def clean(self):
         data = super().clean()
-        if not data.get("private_answer") and not data.get("evidence"):
+        if not self.errors and not data.get("private_answer") and not data.get("evidence"):
             raise ValidationError("กรอกรายละเอียดหรือแนบรูปภาพอย่างน้อยหนึ่งอย่าง")
         return data
 
@@ -301,6 +333,11 @@ class DeliveryForm(forms.Form):
                 post_type=PostType.LOST, author_user=claim.claimant
             )
             field.label_from_instance = lambda obj: f"P{obj.pk:03} · {obj.item_name} · {obj.place_text}"
+            if self.initial.get("lost_post"):
+                field.help_text = ("ระบบเลือกประกาศของผู้รับที่ตรงกับของชิ้นนี้ไว้ให้ และจะปิดพร้อมกันเมื่อส่งมอบ "
+                                   "ถ้าเป็นของคนละชิ้น ให้เลือก \"ไม่มีประกาศที่เกี่ยวข้อง\"")
+            elif field.queryset.exists():
+                field.help_text = "ผู้รับยังมีประกาศของหายเปิดอยู่ ถ้าเป็นของชิ้นนี้ให้เลือก เพื่อปิดพร้อมกัน"
 
     def clean_handed_at(self):
         when = self.cleaned_data["handed_at"]

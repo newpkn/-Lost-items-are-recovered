@@ -27,8 +27,7 @@
 <a href="{% url 'matches' %}" data-page="matches">คู่แนะนำ</a>
 <a href="{% url 'my_claims' %}" data-page="my_claims">คำขอของฉัน</a>
 <a href="{% url 'chat' %}" data-page="chat">ติดต่อแอดมิน</a>
-{% else %}<a href="{% url 'register' %}" data-page="register">สมัครสมาชิก</a>
-<a class="mobile" href="{% url 'staff_login' %}">สำหรับเจ้าหน้าที่</a>{% endif %}
+{% else %}<a href="{% url 'register' %}" data-page="register">สมัครสมาชิก</a>{% endif %}
 {% endif %}
 {% if person %}<a class="mobile" href="{% url 'profile' %}">บัญชีของฉัน</a>{% endif %}
 <a class="mobile" href="{% url 'new' %}">ลงประกาศ</a>
@@ -44,7 +43,7 @@
 {% for message in messages %}<div role="status" class="callout {% if message.tags == 'error' %}bad{% else %}ok{% endif %}">{% icon "Info" %} {{ message }}</div>{% endfor %}
 {% block content %}{% endblock %}
 </main>
-<footer class="wrap"><span>ของหายได้คืน · จุดรับคืนสิ่งของ</span>{% if not person %}<a href="{% url 'staff_login' %}">{% icon "ShieldCheck" %} สำหรับเจ้าหน้าที่</a>{% elif staff %}<a href="{% url 'profile' %}">{{ staff.return_point }} · ระดับ {{ level }}</a>{% else %}<a href="{% url 'profile' %}">{% icon "UserRound" %} บัญชีของฉัน</a>{% endif %}</footer>
+<footer class="wrap"><span>ของหายได้คืน · จุดรับคืนสิ่งของ</span>{% if staff %}<a href="{% url 'profile' %}">{{ staff.return_point }} · ระดับ {{ level }}</a>{% elif member %}<a href="{% url 'profile' %}">{% icon "UserRound" %} บัญชีของฉัน</a>{% endif %}</footer>
 <nav class="dock mobile" aria-label="ทางลัด">
 {% if staff %}
 {% if level <= 2 %}<a href="{% url 'reviews' %}" data-page="reviews">{% icon "ClipboardCheck" %}ประกาศ</a><a href="{% url 'reports' %}" data-page="reports">{% icon "Inbox" %}แจ้งพบ</a><a href="{% url 'queue' %}" data-page="queue">{% icon "ListChecks" %}คำขอ</a><a href="{% url 'handovers' %}" data-page="handovers">{% icon "Handshake" %}ส่งมอบ</a>{% else %}<a href="{% url 'own' %}" data-page="own">{% icon "FileText" %}ประกาศ</a><a href="{% url 'new' %}">{% icon "Plus" %}ลงแทน</a>{% endif %}
@@ -52,7 +51,7 @@
 {% else %}
 <a href="/" data-page="home">{% icon "Search" %}ค้นหา</a><a href="{% url 'new' %}"><span>{% icon "Plus" %}</span>ลงประกาศ</a>
 {% if member %}<a href="{% url 'own' %}" data-page="own">{% icon "FileText" %}ของฉัน</a><a href="{% url 'my_claims' %}" data-page="my_claims">{% icon "PackageCheck" %}คำขอคืน</a>{% else %}
-<a href="{% url 'register' %}" data-page="register">{% icon "UserRoundPlus" %}สมัครสมาชิก</a><a href="{% url 'staff_login' %}">{% icon "ShieldCheck" %}เจ้าหน้าที่</a>{% endif %}
+<a href="{% url 'register' %}" data-page="register">{% icon "UserRoundPlus" %}สมัครสมาชิก</a>{% endif %}
 {% endif %}
 </nav>
 </body></html>

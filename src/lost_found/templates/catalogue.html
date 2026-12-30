@@ -27,8 +27,7 @@
 <div class="round">{% if filtered %}{% icon "Search" %}{% else %}{% icon "Inbox" %}{% endif %}</div>
 {% if filtered %}<h2>ไม่พบประกาศที่ตรงกัน</h2><p>ลองใช้คำค้นอื่น หรือเลือกหมวดหมู่ให้กว้างขึ้น</p><a class="button plain" href="/">ดูประกาศทั้งหมด</a>
 {% else %}<h2>ยังไม่มีประกาศ</h2><p>เมื่อเจ้าหน้าที่อนุมัติแล้ว ประกาศจะปรากฏที่นี่</p>
-{% if not staff %}<div class="actions"><a class="button primary" href="{% url 'new' %}">{% icon "Search" %}แจ้งของหาย</a><a class="button plain" href="{% url 'new' %}?type=found">{% icon "PackageOpen" %}แจ้งเก็บของได้</a></div>
-{% else %}<a class="button primary" href="{% url 'new' %}">ลงประกาศแทน</a>{% endif %}
+<div class="actions"><a class="button primary" href="{% url 'new' %}">{% icon "Search" %}แจ้งของหาย</a><a class="button plain" href="{% url 'new' %}?type=found">{% icon "PackageOpen" %}แจ้งเก็บของได้</a></div>
 {% endif %}</section>
 {% endif %}
 {% endblock %}
